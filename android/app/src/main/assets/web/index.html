@@ -329,6 +329,7 @@ function importMedia() {
 
 let previewPlaying = false;
 let previewSyncTimer = null;
+let timelinePreviewLoaded = false;
 
 function formatPreviewTime(ms) {
     const seconds = Math.floor(Math.max(0, ms) / 1000);
@@ -361,22 +362,55 @@ function selectPreview(media) {
 
 function togglePreview() {
     if (!window.TopCutAndroid) return;
+
     if (previewPlaying) {
         window.TopCutAndroid.pausePreview();
         previewPlaying = false;
         document.getElementById("preview-play").textContent = "▶ PLAY";
-    } else {
-        window.TopCutAndroid.playPreview();
-        previewPlaying = true;
-        document.getElementById("preview-play").textContent = "Ⅱ PAUSE";
+        return;
     }
+
+    const videoClips = timelineItems.filter(item =>
+        item.track === "video" &&
+        (item.mimeType || "").startsWith("video/") &&
+        item.uri
+    );
+
+    if (videoClips.length) {
+        if (!timelinePreviewLoaded) {
+            const loaded = window.TopCutAndroid.loadTimelinePreview(
+                JSON.stringify(timelineItems)
+            );
+            if (!loaded) {
+                alert("Could not prepare the timeline preview.");
+                return;
+            }
+            timelinePreviewLoaded = true;
+        }
+
+        window.TopCutAndroid.seekTimelinePreview(
+            Math.floor(timelinePlayheadUs / 1000)
+        );
+    }
+
+    window.TopCutAndroid.playPreview();
+    previewPlaying = true;
+    document.getElementById("preview-play").textContent = "Ⅱ PAUSE";
 }
 
 function seekPreview(value) {
     if (!window.TopCutAndroid) return;
     const duration = window.TopCutAndroid.getPreviewDuration();
+
     if (duration > 0) {
-        window.TopCutAndroid.seekPreview(duration * Number(value) / 1000);
+        const position = duration * Number(value) / 1000;
+
+        if (timelinePreviewLoaded) {
+            window.TopCutAndroid.seekTimelinePreview(position);
+            timelinePlayheadUs = Math.round(position * 1000);
+        } else {
+            window.TopCutAndroid.seekPreview(position);
+        }
     }
 }
 
@@ -388,6 +422,28 @@ function syncPreviewInfo() {
         formatPreviewTime(position) + " / " + formatPreviewTime(duration);
     document.getElementById("preview-seek").value =
         duration > 0 ? Math.round(position / duration * 1000) : 0;
+
+    if (timelinePreviewLoaded) {
+        timelinePlayheadUs = position * 1000;
+        const timelineDuration = timelineDurationUs();
+        const timelineSeek = document.getElementById("timeline-seek");
+
+        if (timelineSeek) {
+            timelineSeek.value = timelineDuration > 0
+                ? Math.round(timelinePlayheadUs / timelineDuration * 1000)
+                : 0;
+        }
+
+        const playheadTime = document.getElementById("timeline-playhead-time");
+        if (playheadTime) {
+            playheadTime.textContent = timelineTime(timelinePlayheadUs, true);
+        }
+    }
+
+    if (duration > 0 && position >= duration - 250 && previewPlaying) {
+        previewPlaying = false;
+        document.getElementById("preview-play").textContent = "▶ PLAY";
+    }
 }
 
 window.addEventListener("resize", updatePreviewBounds);
@@ -701,6 +757,8 @@ function refreshProjects() {
 
 function openEditor(project) {
     activeProject = project;
+    timelinePreviewLoaded = false;
+    previewPlaying = false;
     timelineItems = [];
 
     try {
@@ -730,6 +788,7 @@ function openEditor(project) {
 
 function closeEditor() {
     activeProject = null;
+    timelinePreviewLoaded = false;
     if (previewSyncTimer) clearInterval(previewSyncTimer);
     previewSyncTimer = null;
     previewPlaying = false;
@@ -851,6 +910,7 @@ function addMediaToTimeline(media) {
 
     timelineItems.push(clip);
     selectedTimelineClipId = clip.id;
+    timelinePreviewLoaded = false;
 
     if (mime.startsWith("video/")) {
         selectPreview(media);
@@ -869,6 +929,7 @@ function removeSelectedClip() {
     timelineItems = timelineItems.filter(
         clip => clip.id !== selectedTimelineClipId
     );
+    timelinePreviewLoaded = false;
     selectedTimelineClipId = null;
     saveTimeline();
     renderTimeline();
@@ -904,6 +965,7 @@ function splitSelectedClip() {
 
     clip.durationUs = firstHalf;
     timelineItems.push(second);
+    timelinePreviewLoaded = false;
     selectedTimelineClipId = second.id;
     saveTimeline();
     renderTimeline();
@@ -929,6 +991,7 @@ function trimSelectedClip() {
     }
 
     clip.durationUs = Math.round(seconds * 1000000);
+    timelinePreviewLoaded = false;
     saveTimeline();
     renderTimeline();
 }
@@ -947,6 +1010,7 @@ function moveSelectedClip(direction) {
     if (!next) return;
 
     clip.track = next;
+    timelinePreviewLoaded = false;
     if (next === "audio" && !(clip.mimeType || "").startsWith("audio/")) {
         alert("This clip is not audio media, but it can still be placed on this track.");
     }
@@ -987,6 +1051,7 @@ function renderTimeline() {
             );
             if (!clip) return;
             clip.track = key;
+            timelinePreviewLoaded = false;
             selectedTimelineClipId = clip.id;
             saveTimeline();
             renderTimeline();

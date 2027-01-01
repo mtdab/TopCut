@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
 
     @Volatile private var previewDuration = 0L
     @Volatile private var previewPosition = 0L
+    private var timelinePreviewActive = false
+    private var previewClipDurationsMs: List<Long> = emptyList()
 
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
@@ -482,9 +484,95 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun loadTimelinePreview(clipsJson: String): Boolean {
+            return try {
+                val incoming = JSONArray(clipsJson)
+                val clips = mutableListOf<JSONObject>()
+
+                for (index in 0 until incoming.length()) {
+                    val clip = incoming.optJSONObject(index) ?: continue
+                    if (clip.optString("track") != "video") continue
+                    if (!clip.optString("mimeType").startsWith("video/")) continue
+                    if (clip.optString("uri").isBlank()) continue
+                    if (clip.optLong("durationUs", 0L) <= 0L) continue
+                    clips.add(JSONObject(clip.toString()))
+                }
+
+                clips.sortBy { it.optLong("startUs", 0L) }
+                if (clips.isEmpty()) return false
+
+                val items = mutableListOf<MediaItem>()
+                val durations = mutableListOf<Long>()
+
+                clips.forEach { clip ->
+                    val sourceStartMs =
+                        (clip.optLong("sourceStartUs", 0L) / 1000L).coerceAtLeast(0L)
+                    val durationMs =
+                        (clip.optLong("durationUs", 0L) / 1000L).coerceAtLeast(1L)
+
+                    val clipping = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(sourceStartMs)
+                        .setEndPositionMs(sourceStartMs + durationMs)
+                        .build()
+
+                    items.add(
+                        MediaItem.Builder()
+                            .setUri(Uri.parse(clip.optString("uri")))
+                            .setClippingConfiguration(clipping)
+                            .build()
+                    )
+                    durations.add(durationMs)
+                }
+
+                runOnUiThread {
+                    try {
+                        timelinePreviewActive = true
+                        previewClipDurationsMs = durations
+                        previewDuration = durations.sum()
+                        previewPosition = 0L
+                        playerView.visibility = android.view.View.VISIBLE
+                        player.setMediaItems(items, 0, 0L)
+                        player.prepare()
+                        player.playWhenReady = false
+                    } catch (_: Exception) {
+                        timelinePreviewActive = false
+                        previewClipDurationsMs = emptyList()
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun seekTimelinePreview(positionMs: Long) {
+            runOnUiThread {
+                if (!timelinePreviewActive || previewClipDurationsMs.isEmpty()) {
+                    return@runOnUiThread
+                }
+
+                var remaining = positionMs.coerceAtLeast(0L)
+                val total = previewClipDurationsMs.sum()
+                remaining = remaining.coerceAtMost((total - 1L).coerceAtLeast(0L))
+
+                var index = 0
+                while (index < previewClipDurationsMs.lastIndex &&
+                    remaining >= previewClipDurationsMs[index]) {
+                    remaining -= previewClipDurationsMs[index]
+                    index++
+                }
+
+                player.seekTo(index, remaining)
+            }
+        }
+
+        @JavascriptInterface
         fun loadPreview(uri: String) {
             runOnUiThread {
                 try {
+                    timelinePreviewActive = false
+                    previewClipDurationsMs = emptyList()
                     playerView.visibility = android.view.View.VISIBLE
                     player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
                     player.prepare()
@@ -507,7 +595,13 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun seekPreview(position: Long) {
-            runOnUiThread { player.seekTo(position.coerceAtLeast(0L)) }
+            runOnUiThread {
+                if (timelinePreviewActive) {
+                    seekTimelinePreview(position)
+                } else {
+                    player.seekTo(position.coerceAtLeast(0L))
+                }
+            }
         }
 
         @JavascriptInterface
@@ -520,19 +614,35 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 player.pause()
                 player.clearMediaItems()
+                timelinePreviewActive = false
+                previewClipDurationsMs = emptyList()
+                previewPosition = 0L
+                previewDuration = 0L
                 playerView.visibility = android.view.View.GONE
             }
         }
 
         @JavascriptInterface
         fun getPreviewPosition(): Long {
-            previewPosition = player.currentPosition.coerceAtLeast(0L)
+            if (timelinePreviewActive && previewClipDurationsMs.isNotEmpty()) {
+                val index = player.currentMediaItemIndex.coerceIn(
+                    0, previewClipDurationsMs.lastIndex
+                )
+                previewPosition = previewClipDurationsMs.take(index).sum() +
+                    player.currentPosition.coerceAtLeast(0L)
+            } else {
+                previewPosition = player.currentPosition.coerceAtLeast(0L)
+            }
             return previewPosition
         }
 
         @JavascriptInterface
         fun getPreviewDuration(): Long {
-            previewDuration = player.duration.takeIf { it > 0 } ?: 0L
+            previewDuration = if (timelinePreviewActive) {
+                previewClipDurationsMs.sum()
+            } else {
+                player.duration.takeIf { it > 0 } ?: 0L
+            }
             return previewDuration
         }
 
