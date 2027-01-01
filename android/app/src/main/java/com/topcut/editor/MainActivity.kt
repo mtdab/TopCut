@@ -1,5 +1,7 @@
 package com.topcut.editor
 
+import android.util.LruCache
+
 import android.net.Uri
 import androidx.media3.effect.Presentation
 import androidx.media3.common.MimeTypes
@@ -53,6 +55,14 @@ import com.topcut.editor.effects.ClipEffect
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
+
+    private val thumbnailCache = object : LruCache<String, String>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: String): Int {
+            return value.length * 2
+        }
+    }
+
+
     private lateinit var webView: WebView
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
@@ -741,31 +751,54 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun listMedia(): String = mediaRepository.load().toString()
 
-        @JavascriptInterface
         fun getMediaThumbnail(uri: String): String {
-            return createMediaThumbnail(uri)
+            synchronized(thumbnailCache) {
+                thumbnailCache.get(uri)?.let { return it }
+            }
+
+            val thumbnail = createMediaThumbnail(uri)
+
+            if (thumbnail.isNotEmpty()) {
+                synchronized(thumbnailCache) {
+                    thumbnailCache.put(uri, thumbnail)
+                }
+            }
+
+            return thumbnail
         }
 
-        @JavascriptInterface
         fun renameMedia(uri: String, newName: String): Boolean {
             return try {
-                mediaRepository.rename(uri, newName)
+                val renamed = mediaRepository.rename(uri, newName)
+                if (renamed) {
+                    synchronized(thumbnailCache) {
+                        thumbnailCache.remove(uri)
+                    }
+                }
+                renamed
             } catch (_: Exception) {
                 false
             }
         }
 
-        @JavascriptInterface
         fun removeMedia(uri: String): Boolean {
             return try {
-                mediaRepository.remove(uri)
+                val removed = mediaRepository.remove(uri)
+
+                if (removed) {
+                    synchronized(thumbnailCache) {
+                        thumbnailCache.remove(uri)
+                    }
+                }
+
                 try {
                     contentResolver.releasePersistableUriPermission(
                         Uri.parse(uri),
                         android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 } catch (_: Exception) {}
-                true
+
+                removed
             } catch (_: Exception) {
                 false
             }
@@ -1022,6 +1055,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        synchronized(thumbnailCache) {
+            thumbnailCache.evictAll()
+        }
+
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("TopCutAndroid")
             webView.stopLoading()
