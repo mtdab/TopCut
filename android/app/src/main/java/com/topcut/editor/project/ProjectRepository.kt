@@ -81,6 +81,50 @@ class ProjectRepository(context: Context) {
             ?: emptyList()
     }
 
+    fun rename(id: String, name: String): Project? {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "Project name cannot be empty" }
+        require(clean.length <= 80) { "Project name is too long" }
+        val project = load(id) ?: return null
+        project.name = clean
+        save(project)
+        return project
+    }
+
+    fun duplicate(id: String): Project? {
+        val source = load(id) ?: return null
+        val now = System.currentTimeMillis()
+        val copy = source.copy(
+            id = UUID.randomUUID().toString(),
+            name = (source.name + " Copy").take(80),
+            createdAt = now,
+            updatedAt = now,
+            clips = source.clips.map {
+                JSONObject(it.toString())
+            }.toMutableList()
+        )
+        save(copy)
+        return copy
+    }
+
+    fun updateSettings(
+        id: String,
+        width: Int,
+        height: Int,
+        frameRate: Int
+    ): Project? {
+        require(width in 128..7680) { "Invalid width" }
+        require(height in 128..4320) { "Invalid height" }
+        require(frameRate in 1..120) { "Invalid frame rate" }
+
+        val project = load(id) ?: return null
+        project.width = width
+        project.height = height
+        project.frameRate = frameRate
+        save(project)
+        return project
+    }
+
     fun delete(id: String): Boolean {
         val file = projectFile(id)
         return !file.exists() || file.delete()

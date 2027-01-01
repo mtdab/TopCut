@@ -74,6 +74,19 @@ button:active{transform:scale(.98)}
 .filter-option{flex-shrink:0;padding:9px 13px;border:1px solid #444;border-radius:8px;background:#252525;font-size:10px}
 .filter-option.active{background:var(--lime);color:#111;border-color:var(--lime)}
 .keyframe-button{background:#303030;border:1px solid #555;border-radius:8px;padding:10px;font-size:11px;width:100%;margin-top:8px}
+
+.project-tools{display:flex;gap:8px;margin:12px 0}
+.project-tools input,.project-tools select{
+min-width:0;flex:1;background:#1d1d1d;color:#eee;
+border:1px solid #393939;border-radius:9px;padding:11px;font-size:12px
+}
+.project-card-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.project-card-actions button{
+border:1px solid #444;background:#292929;color:#ddd;
+border-radius:7px;padding:7px 9px;font-size:10px
+}
+.project-card-actions button.danger{color:#ff8585;border-color:#663b3b}
+
 </style>
 </head>
 <body>
@@ -86,6 +99,14 @@ button:active{transform:scale(.98)}
 </section>
 <section>
 <div class="section-heading"><h2>Recent Projects</h2><span>YOUR WORKSPACE</span></div>
+<div class="project-tools">
+<input id="project-search" type="search" placeholder="Search projects..." oninput="refreshProjects()">
+<select id="project-sort" onchange="refreshProjects()">
+<option value="recent">Recently edited</option>
+<option value="oldest">Oldest first</option>
+<option value="name">Name A-Z</option>
+</select>
+</div>
 <div id="recent-projects" class="empty"><div class="empty-icon">▤</div><h3>No projects yet</h3><p>Your recent editing projects will appear here.</p></div>
 </section>
 <section class="section">
@@ -499,34 +520,146 @@ renderEffectSliders();
 function refreshProjects() {
     const container = document.getElementById("recent-projects");
     if (!container || !window.TopCutAndroid) return;
+
     let projects = [];
     try {
-        projects = JSON.parse(window.TopCutAndroid.listProjects());
+        projects = JSON.parse(TopCutAndroid.listProjects());
     } catch (_) {}
 
+    const query = (
+        document.getElementById("project-search")?.value || ""
+    ).trim().toLowerCase();
+
+    const sort = document.getElementById("project-sort")?.value || "recent";
+
+    projects = projects.filter(p =>
+        (p.name || "").toLowerCase().includes(query)
+    );
+
+    if (sort === "oldest") {
+        projects.sort((a,b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+    } else if (sort === "name") {
+        projects.sort((a,b) => (a.name || "").localeCompare(b.name || ""));
+    } else {
+        projects.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+
     container.innerHTML = "";
+
     if (!projects.length) {
         container.className = "empty";
-        const icon = document.createElement("div");
-        icon.className = "empty-icon";
-        icon.textContent = "▤";
         const heading = document.createElement("h3");
-        heading.textContent = "No projects yet";
+        heading.textContent = query ? "No matching projects" : "No projects yet";
         const message = document.createElement("p");
-        message.textContent = "Your recent editing projects will appear here.";
-        container.append(icon, heading, message);
+        message.textContent = query
+            ? "Try another project name."
+            : "Your recent editing projects will appear here.";
+        container.append(heading, message);
         return;
     }
 
     container.className = "";
+
     projects.forEach(project => {
         const card = document.createElement("div");
         card.className = "project-card";
+
         const heading = document.createElement("h3");
         heading.textContent = project.name || "Untitled Project";
+
         const details = document.createElement("p");
-        details.textContent = (project.width || 1920) + " × " + (project.height || 1080) + " · " + (project.frameRate || 30) + " FPS · " + (project.updatedAt ? new Date(project.updatedAt).toLocaleDateString() : "New project");
-        card.append(heading, details);
+        details.textContent =
+            (project.width || 1920) + " × " +
+            (project.height || 1080) + " · " +
+            (project.frameRate || 30) + " FPS";
+
+        const actions = document.createElement("div");
+        actions.className = "project-card-actions";
+
+        function addAction(label, callback, danger = false) {
+            const button = document.createElement("button");
+            button.textContent = label;
+            if (danger) button.className = "danger";
+            button.onclick = event => {
+                event.stopPropagation();
+                callback();
+            };
+            actions.appendChild(button);
+        }
+
+        addAction("OPEN", () => openEditor(project));
+
+        addAction("RENAME", () => {
+            const name = prompt("New project name:", project.name || "");
+            if (name === null) return;
+            try {
+                const result = JSON.parse(
+                    TopCutAndroid.renameProject(project.id, name)
+                );
+                if (!result.ok) alert(result.error || "Rename failed.");
+            } catch (_) {
+                alert("Rename failed.");
+            }
+            refreshProjects();
+        });
+
+        addAction("DUPLICATE", () => {
+            try {
+                const result = JSON.parse(
+                    TopCutAndroid.duplicateProject(project.id)
+                );
+                if (!result.ok) alert(result.error || "Duplicate failed.");
+            } catch (_) {
+                alert("Duplicate failed.");
+            }
+            refreshProjects();
+        });
+
+        addAction("SETTINGS", () => {
+            const width = Number(prompt("Canvas width:", project.width || 1920));
+            if (!Number.isInteger(width) || width < 128 || width > 7680) {
+                alert("Invalid width.");
+                return;
+            }
+
+            const height = Number(prompt("Canvas height:", project.height || 1080));
+            if (!Number.isInteger(height) || height < 128 || height > 4320) {
+                alert("Invalid height.");
+                return;
+            }
+
+            const fps = Number(prompt("Frame rate:", project.frameRate || 30));
+            if (!Number.isInteger(fps) || fps < 1 || fps > 120) {
+                alert("Invalid frame rate.");
+                return;
+            }
+
+            try {
+                const result = JSON.parse(
+                    TopCutAndroid.updateProjectSettings(
+                        project.id, width, height, fps
+                    )
+                );
+                if (!result.ok) alert(result.error || "Settings failed.");
+            } catch (_) {
+                alert("Settings failed.");
+            }
+            refreshProjects();
+        });
+
+        addAction("DELETE", () => {
+            if (!confirm(
+                'Delete "' + (project.name || "Untitled Project") +
+                '"? This cannot be undone.'
+            )) return;
+
+            if (!TopCutAndroid.deleteProject(project.id)) {
+                alert("Delete failed.");
+            }
+            refreshProjects();
+        }, true);
+
+        card.append(heading, details, actions);
         card.onclick = () => openEditor(project);
         container.appendChild(card);
     });

@@ -347,6 +347,58 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun renameProject(id: String, name: String): String {
+            return try {
+                val project = projectRepository.rename(id, name)
+                JSONObject().put("ok", project != null)
+                    .put("project", project?.toJson()).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false)
+                    .put("error", e.message ?: "Rename failed").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun duplicateProject(id: String): String {
+            return try {
+                val project = projectRepository.duplicate(id)
+                JSONObject().put("ok", project != null)
+                    .put("project", project?.toJson()).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false)
+                    .put("error", e.message ?: "Duplicate failed").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteProject(id: String): Boolean {
+            return try {
+                projectRepository.delete(id)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun updateProjectSettings(
+            id: String,
+            width: Int,
+            height: Int,
+            frameRate: Int
+        ): String {
+            return try {
+                val project = projectRepository.updateSettings(
+                    id, width, height, frameRate
+                )
+                JSONObject().put("ok", project != null)
+                    .put("project", project?.toJson()).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false)
+                    .put("error", e.message ?: "Settings failed").toString()
+            }
+        }
+
+        @JavascriptInterface
         fun listMedia(): String = mediaRepository.load().toString()
 
         @JavascriptInterface
