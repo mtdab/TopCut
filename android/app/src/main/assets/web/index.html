@@ -58,6 +58,11 @@ button:active{transform:scale(.98)}
 .add-clip{background:var(--lime);color:#111;padding:7px 10px;border-radius:7px;font-size:10px;font-weight:900;flex-shrink:0}
 .editor-note{font-size:10px;color:#777;line-height:1.5;margin-top:13px}
 @media(max-width:380px){.app{padding-left:13px;padding-right:13px}.editor-tools{grid-template-columns:repeat(2,1fr)}.track-label{width:65px;flex-basis:65px}.timeline-ruler{padding-left:70px}}
+
+.preview-controls{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:12px;margin-top:10px;padding:12px;background:#1b1b1b;border:1px solid #333;border-radius:10px}
+.preview-play{background:var(--lime);color:#111;border-radius:7px;padding:9px 12px;font-size:10px;font-weight:900}
+.preview-time{font-size:10px;color:#bbb;font-variant-numeric:tabular-nums;white-space:nowrap}
+#preview-seek{width:100%;accent-color:var(--lime)}
 </style>
 </head>
 <body>
@@ -85,9 +90,14 @@ button:active{transform:scale(.98)}
 <div class="editor-title"><h1 id="editor-project-name">Untitled Project</h1><p id="editor-project-meta">PROJECT WORKSPACE</p></div>
 <button class="export-button" onclick="showExportNotice()">EXPORT</button>
 </div>
-<div class="preview">
+<div class="preview" id="preview-area">
 <div class="preview-label">PREVIEW MONITOR</div>
-<div class="preview-inner"><div class="preview-mark">▶</div><h2>YOUR CANVAS</h2><p>Preview engine is coming in the next milestone.</p></div>
+<div class="preview-inner" id="preview-placeholder"><div class="preview-mark">▶</div><h2>YOUR CANVAS</h2><p>Select a video from Project Media to preview it.</p></div>
+</div>
+<div class="preview-controls">
+<button class="preview-play" id="preview-play" onclick="togglePreview()">▶ PLAY</button>
+<div class="preview-time" id="preview-time">00:00 / 00:00</div>
+<input id="preview-seek" type="range" min="0" max="1000" value="0" oninput="seekPreview(this.value)">
 </div>
 <div class="editor-tools">
 <button class="tool" onclick="importMedia()"><strong>＋</strong>Import</button>
@@ -235,6 +245,73 @@ function importMedia() {
     }
 }
 
+
+let previewPlaying = false;
+let previewSyncTimer = null;
+
+function formatPreviewTime(ms) {
+    const seconds = Math.floor(Math.max(0, ms) / 1000);
+    return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" +
+           String(seconds % 60).padStart(2, "0");
+}
+
+function updatePreviewBounds() {
+    if (!window.TopCutAndroid) return;
+    const area = document.getElementById("preview-area");
+    if (!area || document.getElementById("editor-view").classList.contains("hidden")) return;
+    const rect = area.getBoundingClientRect();
+    window.TopCutAndroid.setPreviewBounds(rect.left, rect.top, rect.width, rect.height);
+}
+
+function selectPreview(media) {
+    if (!media || !(media.mimeType || "").startsWith("video/") || !media.uri) return;
+    if (!window.TopCutAndroid) return;
+
+    document.getElementById("preview-placeholder").classList.add("hidden");
+    window.TopCutAndroid.loadPreview(media.uri);
+    previewPlaying = false;
+    document.getElementById("preview-play").textContent = "▶ PLAY";
+    updatePreviewBounds();
+    syncPreviewInfo();
+
+    if (previewSyncTimer) clearInterval(previewSyncTimer);
+    previewSyncTimer = setInterval(syncPreviewInfo, 500);
+}
+
+function togglePreview() {
+    if (!window.TopCutAndroid) return;
+    if (previewPlaying) {
+        window.TopCutAndroid.pausePreview();
+        previewPlaying = false;
+        document.getElementById("preview-play").textContent = "▶ PLAY";
+    } else {
+        window.TopCutAndroid.playPreview();
+        previewPlaying = true;
+        document.getElementById("preview-play").textContent = "Ⅱ PAUSE";
+    }
+}
+
+function seekPreview(value) {
+    if (!window.TopCutAndroid) return;
+    const duration = window.TopCutAndroid.getPreviewDuration();
+    if (duration > 0) {
+        window.TopCutAndroid.seekPreview(duration * Number(value) / 1000);
+    }
+}
+
+function syncPreviewInfo() {
+    if (!window.TopCutAndroid) return;
+    const position = window.TopCutAndroid.getPreviewPosition();
+    const duration = window.TopCutAndroid.getPreviewDuration();
+    document.getElementById("preview-time").textContent =
+        formatPreviewTime(position) + " / " + formatPreviewTime(duration);
+    document.getElementById("preview-seek").value =
+        duration > 0 ? Math.round(position / duration * 1000) : 0;
+}
+
+window.addEventListener("resize", updatePreviewBounds);
+window.addEventListener("scroll", updatePreviewBounds);
+
 function refreshProjects() {
     const container = document.getElementById("recent-projects");
     if (!container || !window.TopCutAndroid) return;
@@ -283,10 +360,16 @@ function openEditor(project) {
     renderTimeline();
     renderEditorMedia();
     window.scrollTo(0, 0);
+    setTimeout(updatePreviewBounds, 100);
 }
 
 function closeEditor() {
     activeProject = null;
+    if (previewSyncTimer) clearInterval(previewSyncTimer);
+    previewSyncTimer = null;
+    previewPlaying = false;
+    if (window.TopCutAndroid) window.TopCutAndroid.hidePreview();
+    document.getElementById("preview-placeholder").classList.remove("hidden");
     document.getElementById("editor-view").classList.add("hidden");
     document.getElementById("home-view").classList.remove("hidden");
     refreshProjects();
@@ -326,6 +409,7 @@ function addMediaToTimeline(media) {
         name: media.name || "Untitled media",
         track: track
     });
+    if (mime.startsWith("video/")) selectPreview(media);
     renderTimeline();
 }
 

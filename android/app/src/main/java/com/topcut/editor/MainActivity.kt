@@ -7,19 +7,28 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import org.json.JSONArray
 import org.json.JSONObject
 import com.topcut.editor.media.MediaRepository
 import com.topcut.editor.project.ProjectRepository
 
 class MainActivity : ComponentActivity() {
-
     private lateinit var webView: WebView
+    private lateinit var root: FrameLayout
+    private lateinit var playerView: PlayerView
+    private lateinit var player: ExoPlayer
     private lateinit var projectRepository: ProjectRepository
     private lateinit var mediaRepository: MediaRepository
+
+    @Volatile private var previewDuration = 0L
+    @Volatile private var previewPosition = 0L
 
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
@@ -29,30 +38,23 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         val mediaArray = JSONArray()
-
         uris.forEach { uri ->
             try {
                 contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) {
-                // Temporary access may still be available.
-            }
+            } catch (_: Exception) {}
 
-            val item = JSONObject().apply {
+            mediaArray.put(JSONObject().apply {
                 put("uri", uri.toString())
                 put("name", getFileName(uri))
                 put("mimeType", contentResolver.getType(uri) ?: "unknown")
                 put("size", getFileSize(uri))
-            }
-
-            mediaArray.put(item)
+            })
         }
 
-        if (::mediaRepository.isInitialized) {
-            mediaRepository.save(mediaArray)
-        }
+        if (::mediaRepository.isInitialized) mediaRepository.save(mediaArray)
 
         if (::webView.isInitialized) {
             webView.post {
@@ -71,6 +73,14 @@ class MainActivity : ComponentActivity() {
 
         projectRepository = ProjectRepository(this)
         mediaRepository = MediaRepository(this)
+
+        player = ExoPlayer.Builder(this).build()
+        playerView = PlayerView(this).apply {
+            player = this@MainActivity.player
+            useController = false
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            visibility = android.view.View.GONE
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler(
@@ -99,10 +109,7 @@ class MainActivity : ComponentActivity() {
                     request: WebResourceRequest
                 ): Boolean {
                     val url = request.url
-                    return !(
-                        url.scheme == "https" &&
-                        url.host == APP_ASSET_HOST
-                    )
+                    return !(url.scheme == "https" && url.host == APP_ASSET_HOST)
                 }
             }
 
@@ -110,33 +117,56 @@ class MainActivity : ComponentActivity() {
             loadUrl("https://$APP_ASSET_HOST/assets/web/index.html")
         }
 
-        setContentView(webView)
+        root = FrameLayout(this).apply {
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                playerView,
+                FrameLayout.LayoutParams(1, 1)
+            )
+        }
+
+        setContentView(root)
+    }
+
+    private fun updatePlayerBounds(x: Float, y: Float, width: Float, height: Float) {
+        val density = resources.displayMetrics.density
+        val left = (x * density).toInt()
+        val top = (y * density).toInt()
+        val w = (width * density).toInt()
+        val h = (height * density).toInt()
+
+        if (w <= 0 || h <= 0) {
+            playerView.visibility = android.view.View.GONE
+            return
+        }
+
+        val params = FrameLayout.LayoutParams(w, h).apply {
+            leftMargin = left
+            topMargin = top
+        }
+        playerView.layoutParams = params
     }
 
     private fun getFileName(uri: Uri): String {
         var result = "Unknown media"
-
         try {
             contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
+                null, null, null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(
-                        OpenableColumns.DISPLAY_NAME
-                    )
-                    if (index >= 0) {
-                        result = cursor.getString(index) ?: result
-                    }
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) result = cursor.getString(index) ?: result
                 }
             }
-        } catch (_: Exception) {
-            // Keep fallback filename.
-        }
-
+        } catch (_: Exception) {}
         return result
     }
 
@@ -145,16 +175,12 @@ class MainActivity : ComponentActivity() {
             contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.SIZE),
-                null,
-                null,
-                null
+                null, null, null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val index = cursor.getColumnIndex(OpenableColumns.SIZE)
                     if (index >= 0) cursor.getLong(index) else -1L
-                } else {
-                    -1L
-                }
+                } else -1L
             } ?: -1L
         } catch (_: Exception) {
             -1L
@@ -190,18 +216,74 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun listMedia(): String {
-            return mediaRepository.load().toString()
-        }
+        fun listMedia(): String = mediaRepository.load().toString()
 
         @JavascriptInterface
         fun importMedia() {
             runOnUiThread {
-                mediaPicker.launch(
-                    arrayOf("image/*", "video/*", "audio/*")
-                )
+                mediaPicker.launch(arrayOf("image/*", "video/*", "audio/*"))
             }
         }
+
+        @JavascriptInterface
+        fun loadPreview(uri: String) {
+            runOnUiThread {
+                try {
+                    playerView.visibility = android.view.View.VISIBLE
+                    player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+                    player.prepare()
+                    player.playWhenReady = false
+                } catch (_: Exception) {
+                    playerView.visibility = android.view.View.GONE
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun playPreview() {
+            runOnUiThread { player.play() }
+        }
+
+        @JavascriptInterface
+        fun pausePreview() {
+            runOnUiThread { player.pause() }
+        }
+
+        @JavascriptInterface
+        fun seekPreview(position: Long) {
+            runOnUiThread { player.seekTo(position.coerceAtLeast(0L)) }
+        }
+
+        @JavascriptInterface
+        fun setPreviewBounds(x: Float, y: Float, width: Float, height: Float) {
+            runOnUiThread { updatePlayerBounds(x, y, width, height) }
+        }
+
+        @JavascriptInterface
+        fun hidePreview() {
+            runOnUiThread {
+                player.pause()
+                player.clearMediaItems()
+                playerView.visibility = android.view.View.GONE
+            }
+        }
+
+        @JavascriptInterface
+        fun getPreviewPosition(): Long {
+            previewPosition = player.currentPosition.coerceAtLeast(0L)
+            return previewPosition
+        }
+
+        @JavascriptInterface
+        fun getPreviewDuration(): Long {
+            previewDuration = player.duration.takeIf { it > 0 } ?: 0L
+            return previewDuration
+        }
+    }
+
+    override fun onPause() {
+        if (::player.isInitialized) player.pause()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -210,7 +292,7 @@ class MainActivity : ComponentActivity() {
             webView.stopLoading()
             webView.destroy()
         }
-
+        if (::player.isInitialized) player.release()
         super.onDestroy()
     }
 }
