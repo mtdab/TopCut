@@ -3,261 +3,106 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111111">
 <title>TopCut</title>
-
 <style>
 :root {
-    --bg: #111111;
-    --panel: #1c1c1c;
-    --panel2: #252525;
-    --lime: #e9ff55;
-    --white: #f5f5f5;
-    --muted: #929292;
+    --bg:#111;
+    --panel:#1c1c1c;
+    --lime:#e9ff55;
+    --white:#f5f5f5;
+    --muted:#929292;
 }
-
-* {
-    box-sizing: border-box;
-    -webkit-tap-highlight-color: transparent;
-}
-
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--white);
-    font-family: Arial, Helvetica, sans-serif;
-    font-weight: 700;
-    min-height: 100vh;
+    margin:0;
+    background:var(--bg);
+    color:var(--white);
+    font-family:Arial,Helvetica,sans-serif;
+    font-weight:700;
 }
-
-button {
-    font: inherit;
-    border: 0;
-    cursor: pointer;
-}
-
-.app {
-    width: 100%;
-    max-width: 650px;
-    margin: auto;
-    padding: 24px 18px 32px;
-}
-
-.topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 32px;
-}
-
-.brand {
-    font-size: 27px;
-    font-weight: 900;
-    letter-spacing: -1.5px;
-}
-
-.brand span {
-    color: var(--lime);
-}
-
-.version {
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 800;
-    background: var(--panel);
-    padding: 7px 10px;
-    border-radius: 7px;
-}
-
-.hero {
-    margin-bottom: 25px;
-}
-
-.hero h1 {
-    font-size: clamp(34px, 9vw, 48px);
-    line-height: 1.02;
-    letter-spacing: -2px;
-    font-weight: 900;
-    margin: 0 0 12px;
-}
-
-.hero h1 span {
-    color: var(--lime);
-}
-
-.hero p {
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1.5;
-    margin: 0;
-}
-
-.actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 34px;
-}
-
-.action {
-    min-height: 125px;
-    border-radius: 15px;
-    padding: 17px;
-    text-align: left;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    transition: transform .12s ease;
-}
-
-.action:active {
-    transform: scale(.97);
-}
-
-.action.primary {
-    background: var(--lime);
-    color: #111;
-}
-
-.action.secondary {
-    background: var(--panel2);
-    color: var(--white);
-    border: 1px solid #383838;
-}
-
-.action .symbol {
-    font-size: 27px;
-    font-weight: 900;
-}
-
-.action .action-title {
-    font-size: 16px;
-    font-weight: 900;
-}
-
-.action .action-subtitle {
-    font-size: 11px;
-    font-weight: 700;
-    opacity: .7;
-    margin-top: 4px;
-}
-
-.section-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 14px;
-}
-
-.section-heading h2 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 900;
-    letter-spacing: -.4px;
-}
-
-.section-heading span {
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 800;
-}
-
-.empty {
-    border: 1px dashed #3b3b3b;
-    background: #171717;
-    border-radius: 14px;
-    padding: 34px 18px;
-    text-align: center;
-}
-
-.empty-icon {
-    font-size: 35px;
-    margin-bottom: 12px;
-}
-
-.empty h3 {
-    font-size: 16px;
-    font-weight: 900;
-    margin: 0 0 7px;
-}
-
-.empty p {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.5;
-    margin: 0;
-}
-
-.footer {
-    text-align: center;
-    margin-top: 35px;
-    color: #777;
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: 2px;
-}
-
-@media (max-width: 350px) {
-    .actions {
-        grid-template-columns: 1fr;
-    }
-}
+button { font:inherit; border:0; cursor:pointer; }
+.app { max-width:650px; margin:auto; padding:24px 18px 32px; }
+.topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:32px; }
+.brand { font-size:27px; font-weight:900; letter-spacing:-1.5px; }
+.brand span { color:var(--lime); }
+.version { background:var(--panel); color:var(--muted); padding:7px 10px; border-radius:7px; font-size:11px; font-weight:800; }
+.hero { margin-bottom:25px; }
+.hero h1 { font-size:clamp(34px,9vw,48px); line-height:1.02; letter-spacing:-2px; font-weight:900; margin:0 0 12px; }
+.hero h1 span { color:var(--lime); }
+.hero p { color:var(--muted); font-size:14px; line-height:1.5; margin:0; }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:34px; }
+.action { min-height:125px; border-radius:15px; padding:17px; text-align:left; display:flex; flex-direction:column; justify-content:space-between; }
+.action:active { transform:scale(.97); }
+.primary { background:var(--lime); color:#111; }
+.secondary { background:#252525; color:var(--white); border:1px solid #383838; }
+.symbol { font-size:27px; font-weight:900; }
+.action-title { font-size:16px; font-weight:900; }
+.action-subtitle { font-size:11px; opacity:.7; margin-top:4px; }
+.section-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+.section-heading h2 { margin:0; font-size:18px; font-weight:900; }
+.section-heading span { color:var(--muted); font-size:11px; font-weight:800; }
+.empty { border:1px dashed #3b3b3b; background:#171717; border-radius:14px; padding:34px 18px; text-align:center; }
+.empty-icon { font-size:35px; margin-bottom:12px; }
+.empty h3 { font-size:16px; font-weight:900; margin:0 0 7px; }
+.empty p { color:var(--muted); font-size:12px; line-height:1.5; margin:0; }
+.media-item { background:var(--panel); border:1px solid #383838; border-radius:12px; padding:15px; margin-bottom:10px; display:flex; align-items:center; gap:12px; }
+.media-icon { background:var(--lime); color:#111; padding:12px; border-radius:9px; font-size:20px; font-weight:900; }
+.media-name { font-size:14px; font-weight:900; overflow-wrap:anywhere; }
+.media-type { color:var(--muted); font-size:11px; margin-top:5px; }
+.footer { text-align:center; margin-top:35px; color:#777; font-size:10px; font-weight:900; letter-spacing:2px; }
+@media(max-width:350px) { .actions { grid-template-columns:1fr; } }
 </style>
 </head>
-
 <body>
 <main class="app">
+<header class="topbar">
+    <div class="brand">TOPCUT<span>.</span></div>
+    <div class="version">V 0.1.0</div>
+</header>
 
-    <header class="topbar">
-        <div class="brand">TOPCUT<span>.</span></div>
-        <div class="version">V 0.1.0</div>
-    </header>
+<section class="hero">
+    <h1>MAKE<br>SOMETHING<br><span>GREAT.</span></h1>
+    <p>Your creative workspace. Everything starts here.</p>
+</section>
 
-    <section class="hero">
-        <h1>MAKE<br>SOMETHING<br><span>GREAT.</span></h1>
-        <p>Your creative workspace. Everything starts here.</p>
-    </section>
+<section class="actions">
+    <button class="action primary" onclick="newProject()">
+        <div class="symbol">＋</div>
+        <div><div class="action-title">New Project</div><div class="action-subtitle">Start editing</div></div>
+    </button>
+    <button class="action secondary" onclick="importMedia()">
+        <div class="symbol">↗</div>
+        <div><div class="action-title">Import Media</div><div class="action-subtitle">Photos, videos & audio</div></div>
+    </button>
+</section>
 
-    <section class="actions">
+<section>
+    <div class="section-heading">
+        <h2>Recent Projects</h2>
+        <span>YOUR WORKSPACE</span>
+    </div>
+    <div class="empty">
+        <div class="empty-icon">▤</div>
+        <h3>No projects yet</h3>
+        <p>Your recent editing projects will<br>appear here.</p>
+    </div>
+</section>
 
-        <button class="action primary" onclick="newProject()">
-            <div class="symbol">＋</div>
-            <div>
-                <div class="action-title">New Project</div>
-                <div class="action-subtitle">Start editing</div>
-            </div>
-        </button>
+<section style="margin-top:30px;">
+    <div class="section-heading">
+        <h2>Media Library</h2>
+        <span id="media-count">0 FILES</span>
+    </div>
+    <div id="media-list" class="empty">
+        <div class="empty-icon">▧</div>
+        <h3>No media imported</h3>
+        <p>Import photos, videos or audio<br>to start your project.</p>
+    </div>
+</section>
 
-        <button class="action secondary" onclick="importMedia()">
-            <div class="symbol">↗</div>
-            <div>
-                <div class="action-title">Import Media</div>
-                <div class="action-subtitle">Photos & videos</div>
-            </div>
-        </button>
-
-    </section>
-
-    <section>
-        <div class="section-heading">
-            <h2>Recent Projects</h2>
-            <span>YOUR WORKSPACE</span>
-        </div>
-
-        <div class="empty">
-            <div class="empty-icon">▤</div>
-            <h3>No projects yet</h3>
-            <p>Your recent editing projects will<br>appear here.</p>
-        </div>
-    </section>
-
-    <footer class="footer">
-        EDIT WITHOUT LIMITS.
-    </footer>
-
+<footer class="footer">EDIT WITHOUT LIMITS.</footer>
 </main>
 
 <script>
@@ -266,10 +111,50 @@ function newProject() {
 }
 
 function importMedia() {
-    alert("Media import is coming next.");
+    if (window.TopCutAndroid) {
+        window.TopCutAndroid.importMedia();
+    } else {
+        alert("Open TopCut on Android to import media.");
+    }
 }
-</script>
 
+window.onMediaSelected = function(items) {
+    const list = document.getElementById("media-list");
+    const count = document.getElementById("media-count");
+
+    if (!Array.isArray(items) || items.length === 0) return;
+
+    list.className = "";
+    list.innerHTML = "";
+
+    items.forEach(media => {
+        const item = document.createElement("div");
+        item.className = "media-item";
+
+        const icon = document.createElement("div");
+        icon.className = "media-icon";
+        icon.textContent = media.mimeType.startsWith("video/") ? "▶" :
+            media.mimeType.startsWith("audio/") ? "♫" : "▧";
+
+        const details = document.createElement("div");
+        details.style.minWidth = "0";
+
+        const name = document.createElement("div");
+        name.className = "media-name";
+        name.textContent = media.name;
+
+        const type = document.createElement("div");
+        type.className = "media-type";
+        type.textContent = media.mimeType;
+
+        details.append(name, type);
+        item.append(icon, details);
+        list.appendChild(item);
+    });
+
+    count.textContent = items.length + " FILES";
+};
+</script>
 </body>
 </html>
 
