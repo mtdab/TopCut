@@ -11,11 +11,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
+import com.topcut.editor.project.ProjectRepository
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var projectRepository: ProjectRepository
 
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        projectRepository = ProjectRepository(this)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler(
@@ -153,6 +156,29 @@ class MainActivity : ComponentActivity() {
     }
 
     inner class TopCutBridge {
+        @JavascriptInterface
+        fun createProject(name: String): String {
+            return try {
+                val project = projectRepository.create(name)
+                JSONObject().put("ok", true)
+                    .put("project", project.toJson()).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false)
+                    .put("error", e.message ?: "Project creation failed").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun listProjects(): String {
+            return try {
+                JSONArray().apply {
+                    projectRepository.list().forEach { put(it.toJson()) }
+                }.toString()
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
         @JavascriptInterface
         fun importMedia() {
             runOnUiThread {

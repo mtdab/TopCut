@@ -83,7 +83,7 @@ button { font:inherit; border:0; cursor:pointer; }
         <h2>Recent Projects</h2>
         <span>YOUR WORKSPACE</span>
     </div>
-    <div class="empty">
+    <div id="recent-projects" class="empty">
         <div class="empty-icon">▤</div>
         <h3>No projects yet</h3>
         <p>Your recent editing projects will<br>appear here.</p>
@@ -107,7 +107,66 @@ button { font:inherit; border:0; cursor:pointer; }
 
 <script>
 function newProject() {
-    alert("Project creation is coming next.");
+    if (!window.TopCutAndroid) return;
+
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:24px;z-index:9999";
+
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:100%;max-width:400px;background:#202020;border:1px solid #444;border-radius:20px;padding:24px;color:white;font-family:Arial";
+
+    const title = document.createElement("h2");
+    title.textContent = "New Project";
+    title.style.cssText = "margin:0 0 8px;font-size:24px;font-weight:900";
+
+    const description = document.createElement("p");
+    description.textContent = "Give your project a name to get started.";
+    description.style.cssText = "color:#aaa;font-size:14px;margin-bottom:20px";
+
+    const input = document.createElement("input");
+    input.placeholder = "Untitled Project";
+    input.value = "Untitled Project";
+    input.style.cssText = "box-sizing:border-box;width:100%;padding:15px;border-radius:10px;border:1px solid #555;background:#111;color:white;font-size:16px;outline:none";
+
+    const status = document.createElement("p");
+    status.style.cssText = "color:#ff7777;font-size:13px;min-height:18px";
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:10px;margin-top:12px";
+
+    const cancel = document.createElement("button");
+    cancel.textContent = "Cancel";
+    cancel.style.cssText = "flex:1;padding:14px;border:1px solid #555;border-radius:10px;background:#333;color:white;font-weight:800";
+    cancel.onclick = () => overlay.remove();
+
+    const create = document.createElement("button");
+    create.textContent = "Create Project";
+    create.style.cssText = "flex:1;padding:14px;border:0;border-radius:10px;background:#e9ff55;color:#111;font-weight:900";
+
+    function submit() {
+        try {
+            const result = JSON.parse(window.TopCutAndroid.createProject(input.value.trim()));
+            if (!result.ok) {
+                status.textContent = result.error || "Could not create project.";
+                return;
+            }
+            overlay.remove();
+            refreshProjects();
+        } catch (error) {
+            status.textContent = "Something went wrong. Please try again.";
+        }
+    }
+
+    create.onclick = submit;
+    input.addEventListener("keydown", event => {
+        if (event.key === "Enter") submit();
+    });
+
+    actions.append(cancel, create);
+    panel.append(title, description, input, status, actions);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    input.focus();
 }
 
 function importMedia() {
@@ -154,6 +213,50 @@ window.onMediaSelected = function(items) {
 
     count.textContent = items.length + " FILES";
 };
+
+function refreshProjects() {
+    const container = document.getElementById("recent-projects");
+    if (!container || !window.TopCutAndroid) return;
+
+    let projects = [];
+    try {
+        projects = JSON.parse(window.TopCutAndroid.listProjects());
+    } catch (_) {}
+
+    container.innerHTML = "";
+
+    if (!projects.length) {
+        container.className = "empty";
+        const icon = document.createElement("div");
+        icon.className = "empty-icon";
+        icon.textContent = "▤";
+        const heading = document.createElement("h3");
+        heading.textContent = "No projects yet";
+        const message = document.createElement("p");
+        message.textContent = "Your recent editing projects will appear here.";
+        container.append(icon, heading, message);
+        return;
+    }
+
+    container.className = "project-list";
+    projects.forEach(project => {
+        const card = document.createElement("div");
+        card.style.cssText = "background:#202020;border:1px solid #383838;border-radius:14px;padding:16px;margin-bottom:10px";
+
+        const heading = document.createElement("h3");
+        heading.textContent = project.name;
+        heading.style.cssText = "font-size:16px;font-weight:900;margin:0 0 7px;color:white";
+
+        const details = document.createElement("p");
+        details.textContent = project.width + " × " + project.height + " · " + project.frameRate + " FPS · " + new Date(project.updatedAt).toLocaleDateString();
+        details.style.cssText = "font-size:12px;color:#999;margin:0";
+
+        card.append(heading, details);
+        container.appendChild(card);
+    });
+}
+
+refreshProjects();
 </script>
 </body>
 </html>
