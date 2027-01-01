@@ -680,7 +680,6 @@ class MainActivity : ComponentActivity() {
                     DefaultEncoderFactory.Builder(this)
                         .setRequestedVideoEncoderSettings(settings)
                         .setEnableFallback(false)
-                        .setEnableFormatFallback(false)
                         .build()
                 )
             }
