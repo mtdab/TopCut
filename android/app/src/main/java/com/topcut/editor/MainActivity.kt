@@ -1,4 +1,3 @@
-cat > android/app/src/main/java/com/topcut/editor/MainActivity.kt <<'EOF'
 package com.topcut.editor
 
 import android.net.Uri
@@ -174,4 +173,3 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
-EOF
