@@ -1,6 +1,7 @@
 package com.topcut.editor
 
 import android.util.LruCache
+import android.media.MediaCodecList
 
 import android.net.Uri
 import androidx.media3.effect.Presentation
@@ -12,6 +13,8 @@ import android.os.Handler
 import java.io.FileInputStream
 import java.io.File
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -459,6 +462,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun findCompatibleH264MaxBitrate(
+        width: Int,
+        height: Int,
+        fps: Int
+    ): Int {
+        return try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .asSequence()
+                .filter { it.isEncoder }
+                .filter { info ->
+                    info.supportedTypes.any {
+                        it.equals(MimeTypes.VIDEO_H264, ignoreCase = true)
+                    }
+                }
+                .mapNotNull { info ->
+                    try {
+                        val capabilities = info.getCapabilitiesForType(MimeTypes.VIDEO_H264)
+                        val video = capabilities.videoCapabilities ?: return@mapNotNull null
+
+                        if (video.areSizeAndRateSupported(
+                                width,
+                                height,
+                                fps.toDouble()
+                            )
+                        ) {
+                            video.bitrateRange.upper
+                        } else {
+                            null
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                .maxOrNull() ?: 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     private fun exportTimeline(clipsJson: String, configJson: String): Boolean {
         if (activeExportTransformer != null) {
             notifyExportFinished(false, "An export is already running.")
@@ -475,9 +517,36 @@ class MainActivity : ComponentActivity() {
             return false
         }
         val audioOnly = format == "m4a"
-        val width = config.optInt("width", 1920).coerceIn(128, 3840)
-        val height = config.optInt("height", 1080).coerceIn(128, 2160)
-        val fps = config.optInt("fps", 30).coerceIn(1, 60)
+        val width = config.optInt("width", 1920).coerceIn(128, 7680)
+        val height = config.optInt("height", 1080).coerceIn(128, 7680)
+        val fps = config.optInt("fps", 30).coerceIn(1, 240)
+        val requestedBitrate = config.optInt("bitrate", 0).coerceAtLeast(0)
+        var effectiveVideoBitrate = 0
+
+        val videoEncoderSettings = if (!audioOnly) {
+            val maximum = findCompatibleH264MaxBitrate(width, height, fps)
+
+            if (maximum <= 0) {
+                notifyExportFinished(
+                    false,
+                    "This device's H.264 encoder does not report support for ${width}x${height} at ${fps} FPS. Try a lower resolution or frame rate."
+                )
+                return false
+            }
+
+            effectiveVideoBitrate = if (requestedBitrate <= 0) {
+                maximum
+            } else {
+                minOf(requestedBitrate, maximum)
+            }
+
+            VideoEncoderSettings.Builder()
+                .setBitrate(effectiveVideoBitrate)
+                .build()
+        } else {
+            null
+        }
+
         val requestedName = config.optString("fileName", "TopCut_Export")
         val extension = if (audioOnly) ".m4a" else ".mp4"
         val baseName = requestedName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -572,9 +641,14 @@ class MainActivity : ComponentActivity() {
                             activeExportTransformer = null
                             activeExportOutput = null
                             notifyExportProgress(100)
-                            notifyExportFinished(true,
-                                if (audioOnly) "M4A export complete. Saved to Music/TopCut."
-                                else "MP4 export complete. Saved to Movies/TopCut.")
+                            notifyExportFinished(
+                                true,
+                                if (audioOnly) {
+                                    "M4A export complete. Saved to Music/TopCut."
+                                } else {
+                                    "MP4 export complete. Saved to Movies/TopCut. Encoder bitrate: ${effectiveVideoBitrate / 1_000_000} Mbps."
+                                }
+                            )
                         } catch (error: Exception) {
                             activeExportTransformer = null
                             activeExportOutput = null
@@ -596,7 +670,21 @@ class MainActivity : ComponentActivity() {
                             "Export failed: " + (exportException.message ?: "Unsupported media or codec."))
                     }
                 })
-            if (!audioOnly) transformerBuilder.setVideoMimeType(MimeTypes.VIDEO_H264)
+            if (!audioOnly) {
+                transformerBuilder.setVideoMimeType(MimeTypes.VIDEO_H264)
+
+                val settings = videoEncoderSettings
+                    ?: throw IllegalStateException("Video encoder settings are missing.")
+
+                transformerBuilder.setEncoderFactory(
+                    DefaultEncoderFactory.Builder(this)
+                        .setRequestedVideoEncoderSettings(settings)
+                        .setEnableFallback(false)
+                        .setEnableFormatFallback(false)
+                        .build()
+                )
+            }
+
             val transformer = transformerBuilder.build()
             activeExportTransformer = transformer
             activeExportOutput = output

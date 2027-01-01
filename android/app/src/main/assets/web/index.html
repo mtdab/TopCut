@@ -194,6 +194,8 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
             <option value="720">720p</option>
             <option value="1080" selected>1080p</option>
             <option value="1440">1440p</option>
+            <option value="2160">2160p / 4K</option>
+            <option value="4320">4320p / 8K UHD</option>
         </select>
         <label for="export-fps">Frame rate</label>
         <select id="export-fps">
@@ -201,8 +203,24 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
             <option value="24">24 FPS</option>
             <option value="30" selected>30 FPS</option>
             <option value="60">60 FPS</option>
+            <option value="120">120 FPS</option>
+            <option value="144">144 FPS</option>
+            <option value="180">180 FPS</option>
+            <option value="240">240 FPS</option>
         </select>
-        <p class="editor-note">MP4 combines VIDEO 1, VIDEO 2 overlays and AUDIO 1. Brightness, contrast, saturation and their keyframes are rendered. M4A exports timeline audio. MP3 encoding is not available yet.</p>
+        <label for="export-bitrate">Video bitrate</label>
+        <select id="export-bitrate">
+            <option value="0" selected>Maximum supported by device</option>
+            <option value="8000000">8 Mbps</option>
+            <option value="16000000">16 Mbps</option>
+            <option value="25000000">25 Mbps</option>
+            <option value="40000000">40 Mbps</option>
+            <option value="60000000">60 Mbps</option>
+            <option value="80000000">80 Mbps</option>
+            <option value="120000000">120 Mbps</option>
+            <option value="160000000">160 Mbps</option>
+        </select>
+        <p class="editor-note">MP4 combines VIDEO 1, VIDEO 2 overlays and AUDIO 1. Supports up to 8K, 240 FPS and device-limited maximum bitrate where the hardware encoder allows it. Unsupported combinations are rejected instead of silently downscaled. M4A exports timeline audio.</p>
         <div class="export-progress"><div id="export-progress-fill"></div></div>
         <p id="export-progress-label" class="editor-note">0%</p>
         <div class="export-actions">
@@ -1421,6 +1439,7 @@ function openExportDialog() {
         const audioOnly = document.getElementById("export-format").value === "m4a";
         document.getElementById("export-resolution").disabled = audioOnly;
         document.getElementById("export-fps").disabled = audioOnly;
+        document.getElementById("export-bitrate").disabled = audioOnly;
     };
     document.getElementById("export-format").onchange();
 }
@@ -1455,17 +1474,32 @@ function startTopCutExport() {
     const resolution = document.getElementById("export-resolution").value;
     const projectWidth = Number(activeProject.width) || 1920;
     const projectHeight = Number(activeProject.height) || 1080;
-    const targetHeight = resolution === "project" ? projectHeight : Number(resolution);
-    const scale = targetHeight / projectHeight;
-    const width = Math.max(128, Math.round(projectWidth * scale / 2) * 2);
-    const height = Math.max(128, Math.round(targetHeight / 2) * 2);
+    let scale;
+    if (resolution === "project") {
+        scale = 1;
+    } else if (resolution === "4320") {
+        // 8K UHD means a 7680-pixel long edge, including portrait projects.
+        scale = 7680 / Math.max(projectWidth, projectHeight);
+    } else {
+        scale = Number(resolution) / projectHeight;
+    }
+
+    const width = Math.min(
+        7680,
+        Math.max(128, Math.round(projectWidth * scale / 2) * 2)
+    );
+    const height = Math.min(
+        7680,
+        Math.max(128, Math.round(projectHeight * scale / 2) * 2)
+    );
     const fpsChoice = document.getElementById("export-fps").value;
     const fps = fpsChoice === "project"
         ? (Number(activeProject.frameRate) || 30)
         : Number(fpsChoice);
+    const bitrate = Number(document.getElementById("export-bitrate").value) || 0;
     const config = {
         fileName: document.getElementById("export-name").value.trim() || "TopCut_Export",
-        format, width, height, fps
+        format, width, height, fps, bitrate
     };
     const button = document.getElementById("start-export-button");
     button.disabled = true;
