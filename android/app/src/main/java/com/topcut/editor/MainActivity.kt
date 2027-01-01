@@ -1,6 +1,11 @@
 package com.topcut.editor
 
 import android.net.Uri
+import java.io.ByteArrayOutputStream
+import android.util.Base64
+import android.media.MediaMetadataRetriever
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
@@ -200,6 +205,83 @@ class MainActivity : ComponentActivity() {
         playerView.layoutParams = params
     }
 
+
+    private fun createMediaThumbnail(uriString: String): String {
+        var bitmap: Bitmap? = null
+
+        try {
+            val uri = Uri.parse(uriString)
+            val mime = contentResolver.getType(uri) ?: ""
+
+            if (mime.startsWith("video/")) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(this, uri)
+                    bitmap = retriever.getFrameAtTime(
+                        0L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                } finally {
+                    retriever.release()
+                }
+            } else if (mime.startsWith("image/")) {
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+
+                var sample = 1
+                while (bounds.outWidth / sample > 480 ||
+                    bounds.outHeight / sample > 480) {
+                    sample *= 2
+                }
+
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+
+                contentResolver.openInputStream(uri)?.use {
+                    bitmap = BitmapFactory.decodeStream(it, null, options)
+                }
+            }
+
+            val source = bitmap ?: return ""
+            val maxSide = 480
+            val scale = minOf(
+                1f,
+                maxSide.toFloat() / maxOf(source.width, source.height)
+            )
+
+            val output = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    source,
+                    (source.width * scale).toInt().coerceAtLeast(1),
+                    (source.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                source
+            }
+
+            val stream = ByteArrayOutputStream()
+            output.compress(Bitmap.CompressFormat.JPEG, 72, stream)
+
+            if (output !== source) output.recycle()
+            source.recycle()
+            bitmap = null
+
+            return "data:image/jpeg;base64," +
+                Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            bitmap?.recycle()
+            return ""
+        }
+    }
+
     private fun getFileName(uri: Uri): String {
         var result = "Unknown media"
 
@@ -266,6 +348,36 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun listMedia(): String = mediaRepository.load().toString()
+
+        @JavascriptInterface
+        fun getMediaThumbnail(uri: String): String {
+            return createMediaThumbnail(uri)
+        }
+
+        @JavascriptInterface
+        fun renameMedia(uri: String, newName: String): Boolean {
+            return try {
+                mediaRepository.rename(uri, newName)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun removeMedia(uri: String): Boolean {
+            return try {
+                mediaRepository.remove(uri)
+                try {
+                    contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uri),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {}
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         @JavascriptInterface
         fun importMedia() {

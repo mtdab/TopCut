@@ -17,7 +17,8 @@ class MediaRepository(context: Context) {
 
         for (i in 0 until current.length()) {
             val item = current.optJSONObject(i) ?: continue
-            merged[item.optString("uri")] = item
+            val uri = item.optString("uri")
+            if (uri.isNotBlank()) merged[uri] = item
         }
 
         for (i in 0 until items.length()) {
@@ -44,15 +45,38 @@ class MediaRepository(context: Context) {
     }
 
     @Synchronized
+    fun rename(uri: String, newName: String): Boolean {
+        if (uri.isBlank() || newName.isBlank()) return false
+
+        val current = load()
+        var found = false
+
+        for (i in 0 until current.length()) {
+            val item = current.optJSONObject(i) ?: continue
+            if (item.optString("uri") == uri) {
+                item.put("name", newName.trim())
+                found = true
+                break
+            }
+        }
+
+        if (found) {
+            preferences.edit()
+                .putString("items", current.toString())
+                .apply()
+        }
+
+        return found
+    }
+
+    @Synchronized
     fun remove(uri: String) {
         val current = load()
         val result = JSONArray()
 
         for (i in 0 until current.length()) {
             val item = current.optJSONObject(i) ?: continue
-            if (item.optString("uri") != uri) {
-                result.put(item)
-            }
+            if (item.optString("uri") != uri) result.put(item)
         }
 
         preferences.edit()
