@@ -1,144 +1,202 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
 <title>TopCut</title>
 <style>
-:root {
-    --bg:#111;
-    --panel:#1c1c1c;
-    --lime:#e9ff55;
-    --white:#f5f5f5;
-    --muted:#929292;
-}
-* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-body {
-    margin:0;
-    background:var(--bg);
-    color:var(--white);
-    font-family:Arial,Helvetica,sans-serif;
-    font-weight:700;
-}
-button { font:inherit; border:0; cursor:pointer; }
-.app { max-width:650px; margin:auto; padding:24px 18px 32px; }
-.topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:32px; }
-.brand { font-size:27px; font-weight:900; letter-spacing:-1.5px; }
-.brand span { color:var(--lime); }
-.version { background:var(--panel); color:var(--muted); padding:7px 10px; border-radius:7px; font-size:11px; font-weight:800; }
-.hero { margin-bottom:25px; }
-.hero h1 { font-size:clamp(34px,9vw,48px); line-height:1.02; letter-spacing:-2px; font-weight:900; margin:0 0 12px; }
-.hero h1 span { color:var(--lime); }
-.hero p { color:var(--muted); font-size:14px; line-height:1.5; margin:0; }
-.actions { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:34px; }
-.action { min-height:125px; border-radius:15px; padding:17px; text-align:left; display:flex; flex-direction:column; justify-content:space-between; }
-.action:active { transform:scale(.97); }
-.primary { background:var(--lime); color:#111; }
-.secondary { background:#252525; color:var(--white); border:1px solid #383838; }
-.symbol { font-size:27px; font-weight:900; }
-.action-title { font-size:16px; font-weight:900; }
-.action-subtitle { font-size:11px; opacity:.7; margin-top:4px; }
-.section-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
-.section-heading h2 { margin:0; font-size:18px; font-weight:900; }
-.section-heading span { color:var(--muted); font-size:11px; font-weight:800; }
-.empty { border:1px dashed #3b3b3b; background:#171717; border-radius:14px; padding:34px 18px; text-align:center; }
-.empty-icon { font-size:35px; margin-bottom:12px; }
-.empty h3 { font-size:16px; font-weight:900; margin:0 0 7px; }
-.empty p { color:var(--muted); font-size:12px; line-height:1.5; margin:0; }
-.media-item { background:var(--panel); border:1px solid #383838; border-radius:12px; padding:15px; margin-bottom:10px; display:flex; align-items:center; gap:12px; }
-.media-icon { background:var(--lime); color:#111; padding:12px; border-radius:9px; font-size:20px; font-weight:900; }
-.media-name { font-size:14px; font-weight:900; overflow-wrap:anywhere; }
-.media-type { color:var(--muted); font-size:11px; margin-top:5px; }
-.footer { text-align:center; margin-top:35px; color:#777; font-size:10px; font-weight:900; letter-spacing:2px; }
-@media(max-width:350px) { .actions { grid-template-columns:1fr; } }
+:root{--bg:#111;--panel:#1c1c1c;--panel2:#252525;--lime:#e9ff55;--white:#f5f5f5;--muted:#929292;--line:#383838}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--white);font-family:Arial,Helvetica,sans-serif;font-weight:700}
+button{font:inherit;border:0;cursor:pointer;color:inherit}
+button:active{transform:scale(.98)}
+.app{max-width:760px;margin:auto;padding:22px 18px 40px}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:30px}
+.brand{font-size:27px;font-weight:900;letter-spacing:-1.5px}.brand span{color:var(--lime)}
+.version,.pill{background:var(--panel);color:var(--muted);padding:7px 10px;border-radius:7px;font-size:11px;font-weight:800}
+.hero{margin-bottom:25px}.hero h1{font-size:clamp(36px,10vw,54px);line-height:.98;letter-spacing:-2.5px;font-weight:900;margin:0 0 14px}.hero h1 span{color:var(--lime)}
+.hero p{color:var(--muted);font-size:14px;line-height:1.5;margin:0}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:34px}
+.action{min-height:120px;border-radius:15px;padding:17px;text-align:left;display:flex;flex-direction:column;justify-content:space-between}
+.primary{background:var(--lime);color:#111}.secondary{background:var(--panel2);border:1px solid var(--line)}
+.symbol{font-size:27px;font-weight:900}.action-title{font-size:16px;font-weight:900}.action-subtitle{font-size:11px;opacity:.7;margin-top:4px}
+.section{margin-top:28px}.section-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px}
+.section-heading h2{margin:0;font-size:18px;font-weight:900}.section-heading span{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.5px}
+.empty{border:1px dashed #3b3b3b;background:#171717;border-radius:14px;padding:32px 18px;text-align:center}
+.empty-icon{font-size:32px;margin-bottom:10px}.empty h3{font-size:15px;margin:0 0 7px}.empty p{color:var(--muted);font-size:12px;line-height:1.5;margin:0}
+.media-item,.project-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:9px;display:flex;align-items:center;gap:12px}
+.media-item{cursor:pointer}.media-icon{background:var(--lime);color:#111;padding:11px;border-radius:9px;font-size:19px}
+.media-name{font-size:13px;font-weight:900;overflow-wrap:anywhere}.media-type{color:var(--muted);font-size:10px;margin-top:5px}
+.project-card{display:block;cursor:pointer}.project-card h3{font-size:15px;margin:0 0 7px}.project-card p{font-size:11px;color:var(--muted);margin:0}
+.footer{text-align:center;margin-top:36px;color:#777;font-size:10px;font-weight:900;letter-spacing:2px}
+.hidden{display:none!important}
+.back-button{background:var(--panel2);border:1px solid var(--line);padding:10px 13px;border-radius:9px;font-size:12px}
+.editor-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.editor-title{min-width:0}.editor-title h1{font-size:21px;margin:0 0 5px;overflow-wrap:anywhere}.editor-title p{font-size:10px;color:var(--muted);margin:0}
+.export-button{background:var(--lime);color:#111;padding:12px 16px;border-radius:9px;font-size:12px;font-weight:900}
+.preview{background:#080808;border:1px solid #303030;border-radius:15px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.preview-inner{text-align:center;padding:20px}.preview-mark{font-size:38px;color:var(--lime);font-weight:900}.preview-inner h2{font-size:14px;margin:10px 0 5px}.preview-inner p{font-size:10px;color:var(--muted);margin:0}
+.preview-label{position:absolute;top:10px;left:11px;color:#888;font-size:9px;letter-spacing:1px}
+.editor-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 24px}
+.tool{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 5px;text-align:center;font-size:10px}
+.tool strong{display:block;font-size:18px;margin-bottom:6px;color:var(--lime)}
+.timeline-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.timeline-head h2{font-size:16px;margin:0}.timeline-head span{font-size:10px;color:var(--muted)}
+.timeline-ruler{display:flex;justify-content:space-between;color:#777;font-size:9px;padding:0 5px 8px 82px}
+.track{display:flex;min-height:62px;border:1px solid #303030;border-radius:9px;margin-bottom:7px;overflow:hidden;background:#171717}
+.track-label{width:76px;flex:0 0 76px;background:#202020;border-right:1px solid #333;display:flex;align-items:center;justify-content:center;font-size:9px;color:#aaa}
+.track-content{flex:1;min-width:0;padding:8px;display:flex;align-items:center;gap:6px;overflow-x:auto}
+.clip{background:#414b20;border:1px solid #78872b;color:#f4ffb2;padding:10px 9px;border-radius:6px;font-size:9px;white-space:nowrap;min-width:70px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.track:nth-of-type(3) .clip{background:#253e4b;border-color:#37677d;color:#c4edff}
+.track:nth-of-type(4) .clip{background:#46334d;border-color:#79558a;color:#f0d5ff}
+.track:nth-of-type(5) .clip{background:#4a3c25;border-color:#8b713b;color:#ffe6ac}
+.timeline-empty{color:#666;font-size:9px}
+.media-drawer{margin-top:24px;background:#181818;border:1px solid #303030;border-radius:13px;padding:15px}
+.media-drawer h3{font-size:13px;margin:0 0 5px}.media-drawer p{font-size:10px;color:var(--muted);margin:0 0 12px}
+.drawer-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid #303030;font-size:11px}
+.add-clip{background:var(--lime);color:#111;padding:7px 10px;border-radius:7px;font-size:10px;font-weight:900;flex-shrink:0}
+.editor-note{font-size:10px;color:#777;line-height:1.5;margin-top:13px}
+@media(max-width:380px){.app{padding-left:13px;padding-right:13px}.editor-tools{grid-template-columns:repeat(2,1fr)}.track-label{width:65px;flex-basis:65px}.timeline-ruler{padding-left:70px}}
 </style>
 </head>
 <body>
-<main class="app">
-<header class="topbar">
-    <div class="brand">TOPCUT<span>.</span></div>
-    <div class="version">V 0.1.0</div>
-</header>
-
-<section class="hero">
-    <h1>MAKE<br>SOMETHING<br><span>GREAT.</span></h1>
-    <p>Your creative workspace. Everything starts here.</p>
-</section>
-
+<main class="app" id="home-view">
+<header class="topbar"><div class="brand">TOPCUT<span>.</span></div><div class="version">V 0.1.0</div></header>
+<section class="hero"><h1>MAKE<br>SOMETHING<br><span>GREAT.</span></h1><p>Your creative workspace. Everything starts here.</p></section>
 <section class="actions">
-    <button class="action primary" onclick="newProject()">
-        <div class="symbol">＋</div>
-        <div><div class="action-title">New Project</div><div class="action-subtitle">Start editing</div></div>
-    </button>
-    <button class="action secondary" onclick="importMedia()">
-        <div class="symbol">↗</div>
-        <div><div class="action-title">Import Media</div><div class="action-subtitle">Photos, videos & audio</div></div>
-    </button>
+<button class="action primary" onclick="newProject()"><div class="symbol">＋</div><div><div class="action-title">New Project</div><div class="action-subtitle">Start editing</div></div></button>
+<button class="action secondary" onclick="importMedia()"><div class="symbol">↗</div><div><div class="action-title">Import Media</div><div class="action-subtitle">Photos, videos & audio</div></div></button>
 </section>
-
 <section>
-    <div class="section-heading">
-        <h2>Recent Projects</h2>
-        <span>YOUR WORKSPACE</span>
-    </div>
-    <div id="recent-projects" class="empty">
-        <div class="empty-icon">▤</div>
-        <h3>No projects yet</h3>
-        <p>Your recent editing projects will<br>appear here.</p>
-    </div>
+<div class="section-heading"><h2>Recent Projects</h2><span>YOUR WORKSPACE</span></div>
+<div id="recent-projects" class="empty"><div class="empty-icon">▤</div><h3>No projects yet</h3><p>Your recent editing projects will appear here.</p></div>
 </section>
-
-<section style="margin-top:30px;">
-    <div class="section-heading">
-        <h2>Media Library</h2>
-        <span id="media-count">0 FILES</span>
-    </div>
-    <div id="media-list" class="empty">
-        <div class="empty-icon">▧</div>
-        <h3>No media imported</h3>
-        <p>Import photos, videos or audio<br>to start your project.</p>
-    </div>
+<section class="section">
+<div class="section-heading"><h2>Media Library</h2><span id="media-count">0 FILES</span></div>
+<div id="media-list" class="empty"><div class="empty-icon">▧</div><h3>No media imported</h3><p>Import photos, videos or audio to start your project.</p></div>
 </section>
-
 <footer class="footer">EDIT WITHOUT LIMITS.</footer>
 </main>
 
+<main class="app hidden" id="editor-view">
+<div class="editor-top">
+<button class="back-button" onclick="closeEditor()">← HOME</button>
+<div class="editor-title"><h1 id="editor-project-name">Untitled Project</h1><p id="editor-project-meta">PROJECT WORKSPACE</p></div>
+<button class="export-button" onclick="showExportNotice()">EXPORT</button>
+</div>
+<div class="preview">
+<div class="preview-label">PREVIEW MONITOR</div>
+<div class="preview-inner"><div class="preview-mark">▶</div><h2>YOUR CANVAS</h2><p>Preview engine is coming in the next milestone.</p></div>
+</div>
+<div class="editor-tools">
+<button class="tool" onclick="importMedia()"><strong>＋</strong>Import</button>
+<button class="tool" onclick="showToolNotice('Cut')"><strong>✂</strong>Cut</button>
+<button class="tool" onclick="showToolNotice('Text')"><strong>T</strong>Text</button>
+<button class="tool" onclick="showToolNotice('Effects')"><strong>✧</strong>Effects</button>
+</div>
+<div class="timeline-head"><h2>Timeline</h2><span id="timeline-duration">00:00:00</span></div>
+<div class="timeline-ruler"><span>00:00</span><span>00:05</span><span>00:10</span><span>00:15</span><span>00:20</span></div>
+<div id="timeline-tracks">
+<div class="track"><div class="track-label">VIDEO 1</div><div class="track-content" id="track-video"><span class="timeline-empty">Add video or image media</span></div></div>
+<div class="track"><div class="track-label">VIDEO 2</div><div class="track-content" id="track-video2"><span class="timeline-empty">Overlay track</span></div></div>
+<div class="track"><div class="track-label">AUDIO 1</div><div class="track-content" id="track-audio"><span class="timeline-empty">Add audio media</span></div></div>
+<div class="track"><div class="track-label">TEXT 1</div><div class="track-content" id="track-text"><span class="timeline-empty">Text overlays</span></div></div>
+</div>
+<div class="media-drawer"><h3>Project Media</h3><p>Tap Add to place imported media on the timeline.</p><div id="editor-media-list"><div class="timeline-empty">No media available. Import media first.</div></div></div>
+<p class="editor-note">Workspace foundation: clips are currently arranged in this session only. Playback, trimming, effects, project timeline saving and rendering will be implemented in upcoming milestones.</p>
+</main>
+
 <script>
+let mediaItems = [];
+let activeProject = null;
+let timelineItems = [];
+
+function showEmptyMedia() {
+    const list = document.getElementById("media-list");
+    list.className = "empty";
+    list.innerHTML = '<div class="empty-icon">▧</div><h3>No media imported</h3><p>Import photos, videos or audio to start your project.</p>';
+    document.getElementById("media-count").textContent = "0 FILES";
+}
+
+function renderMedia(items) {
+    mediaItems = Array.isArray(items) ? items : [];
+    const list = document.getElementById("media-list");
+    const count = document.getElementById("media-count");
+    count.textContent = mediaItems.length + " FILES";
+
+    if (!mediaItems.length) {
+        showEmptyMedia();
+        renderEditorMedia();
+        return;
+    }
+
+    list.className = "";
+    list.innerHTML = "";
+    mediaItems.forEach(media => {
+        const item = document.createElement("div");
+        item.className = "media-item";
+        const icon = document.createElement("div");
+        icon.className = "media-icon";
+        const mime = media.mimeType || "";
+        icon.textContent = mime.startsWith("video/") ? "▶" : mime.startsWith("audio/") ? "♫" : "▧";
+        const details = document.createElement("div");
+        details.style.minWidth = "0";
+        const name = document.createElement("div");
+        name.className = "media-name";
+        name.textContent = media.name || "Untitled media";
+        const type = document.createElement("div");
+        type.className = "media-type";
+        type.textContent = mime || "Unknown media";
+        details.append(name, type);
+        item.append(icon, details);
+        item.onclick = () => {
+            if (activeProject) addMediaToTimeline(media);
+            else openFirstProjectHint();
+        };
+        list.appendChild(item);
+    });
+    renderEditorMedia();
+}
+
+function refreshMedia() {
+    if (!window.TopCutAndroid) return;
+    try {
+        const saved = JSON.parse(window.TopCutAndroid.listMedia());
+        renderMedia(saved);
+    } catch (_) {
+        renderMedia([]);
+    }
+}
+
+window.onMediaSelected = function(items) {
+    refreshMedia();
+};
+
 function newProject() {
     if (!window.TopCutAndroid) return;
-
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:24px;z-index:9999";
-
     const panel = document.createElement("div");
     panel.style.cssText = "width:100%;max-width:400px;background:#202020;border:1px solid #444;border-radius:20px;padding:24px;color:white;font-family:Arial";
-
     const title = document.createElement("h2");
     title.textContent = "New Project";
     title.style.cssText = "margin:0 0 8px;font-size:24px;font-weight:900";
-
     const description = document.createElement("p");
     description.textContent = "Give your project a name to get started.";
     description.style.cssText = "color:#aaa;font-size:14px;margin-bottom:20px";
-
     const input = document.createElement("input");
     input.placeholder = "Untitled Project";
     input.value = "Untitled Project";
     input.style.cssText = "box-sizing:border-box;width:100%;padding:15px;border-radius:10px;border:1px solid #555;background:#111;color:white;font-size:16px;outline:none";
-
     const status = document.createElement("p");
     status.style.cssText = "color:#ff7777;font-size:13px;min-height:18px";
-
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:10px;margin-top:12px";
-
     const cancel = document.createElement("button");
     cancel.textContent = "Cancel";
     cancel.style.cssText = "flex:1;padding:14px;border:1px solid #555;border-radius:10px;background:#333;color:white;font-weight:800";
     cancel.onclick = () => overlay.remove();
-
     const create = document.createElement("button");
     create.textContent = "Create Project";
     create.style.cssText = "flex:1;padding:14px;border:0;border-radius:10px;background:#e9ff55;color:#111;font-weight:900";
@@ -152,7 +210,8 @@ function newProject() {
             }
             overlay.remove();
             refreshProjects();
-        } catch (error) {
+            if (result.project) openEditor(result.project);
+        } catch (_) {
             status.textContent = "Something went wrong. Please try again.";
         }
     }
@@ -161,7 +220,6 @@ function newProject() {
     input.addEventListener("keydown", event => {
         if (event.key === "Enter") submit();
     });
-
     actions.append(cancel, create);
     panel.append(title, description, input, status, actions);
     overlay.appendChild(panel);
@@ -177,54 +235,15 @@ function importMedia() {
     }
 }
 
-window.onMediaSelected = function(items) {
-    const list = document.getElementById("media-list");
-    const count = document.getElementById("media-count");
-
-    if (!Array.isArray(items) || items.length === 0) return;
-
-    list.className = "";
-    list.innerHTML = "";
-
-    items.forEach(media => {
-        const item = document.createElement("div");
-        item.className = "media-item";
-
-        const icon = document.createElement("div");
-        icon.className = "media-icon";
-        icon.textContent = media.mimeType.startsWith("video/") ? "▶" :
-            media.mimeType.startsWith("audio/") ? "♫" : "▧";
-
-        const details = document.createElement("div");
-        details.style.minWidth = "0";
-
-        const name = document.createElement("div");
-        name.className = "media-name";
-        name.textContent = media.name;
-
-        const type = document.createElement("div");
-        type.className = "media-type";
-        type.textContent = media.mimeType;
-
-        details.append(name, type);
-        item.append(icon, details);
-        list.appendChild(item);
-    });
-
-    count.textContent = items.length + " FILES";
-};
-
 function refreshProjects() {
     const container = document.getElementById("recent-projects");
     if (!container || !window.TopCutAndroid) return;
-
     let projects = [];
     try {
         projects = JSON.parse(window.TopCutAndroid.listProjects());
     } catch (_) {}
 
     container.innerHTML = "";
-
     if (!projects.length) {
         container.className = "empty";
         const icon = document.createElement("div");
@@ -238,26 +257,120 @@ function refreshProjects() {
         return;
     }
 
-    container.className = "project-list";
+    container.className = "";
     projects.forEach(project => {
         const card = document.createElement("div");
-        card.style.cssText = "background:#202020;border:1px solid #383838;border-radius:14px;padding:16px;margin-bottom:10px";
-
+        card.className = "project-card";
         const heading = document.createElement("h3");
-        heading.textContent = project.name;
-        heading.style.cssText = "font-size:16px;font-weight:900;margin:0 0 7px;color:white";
-
+        heading.textContent = project.name || "Untitled Project";
         const details = document.createElement("p");
-        details.textContent = project.width + " × " + project.height + " · " + project.frameRate + " FPS · " + new Date(project.updatedAt).toLocaleDateString();
-        details.style.cssText = "font-size:12px;color:#999;margin:0";
-
+        details.textContent = (project.width || 1920) + " × " + (project.height || 1080) + " · " + (project.frameRate || 30) + " FPS · " + (project.updatedAt ? new Date(project.updatedAt).toLocaleDateString() : "New project");
         card.append(heading, details);
+        card.onclick = () => openEditor(project);
         container.appendChild(card);
     });
 }
 
+function openEditor(project) {
+    activeProject = project;
+    timelineItems = [];
+    document.getElementById("home-view").classList.add("hidden");
+    document.getElementById("editor-view").classList.remove("hidden");
+    document.getElementById("editor-project-name").textContent = project.name || "Untitled Project";
+    document.getElementById("editor-project-meta").textContent =
+        (project.width || 1920) + " × " + (project.height || 1080) + "  ·  " +
+        (project.frameRate || 30) + " FPS";
+    renderTimeline();
+    renderEditorMedia();
+    window.scrollTo(0, 0);
+}
+
+function closeEditor() {
+    activeProject = null;
+    document.getElementById("editor-view").classList.add("hidden");
+    document.getElementById("home-view").classList.remove("hidden");
+    refreshProjects();
+    window.scrollTo(0, 0);
+}
+
+function renderEditorMedia() {
+    const container = document.getElementById("editor-media-list");
+    if (!container) return;
+    container.innerHTML = "";
+    if (!mediaItems.length) {
+        container.innerHTML = '<div class="timeline-empty">No media available. Import media first.</div>';
+        return;
+    }
+
+    mediaItems.forEach(media => {
+        const row = document.createElement("div");
+        row.className = "drawer-item";
+        const name = document.createElement("span");
+        name.textContent = media.name || "Untitled media";
+        name.style.overflowWrap = "anywhere";
+        const add = document.createElement("button");
+        add.className = "add-clip";
+        add.textContent = "ADD +";
+        add.onclick = () => addMediaToTimeline(media);
+        row.append(name, add);
+        container.appendChild(row);
+    });
+}
+
+function addMediaToTimeline(media) {
+    if (!activeProject) return;
+    const mime = media.mimeType || "";
+    const track = mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "video2";
+    timelineItems.push({
+        id: String(Date.now()) + "-" + String(timelineItems.length),
+        name: media.name || "Untitled media",
+        track: track
+    });
+    renderTimeline();
+}
+
+function renderTimeline() {
+    const targets = {
+        video: document.getElementById("track-video"),
+        video2: document.getElementById("track-video2"),
+        audio: document.getElementById("track-audio"),
+        text: document.getElementById("track-text")
+    };
+
+    Object.entries(targets).forEach(([key, target]) => {
+        const clips = timelineItems.filter(item => item.track === key);
+        target.innerHTML = "";
+        if (!clips.length) {
+            const empty = document.createElement("span");
+            empty.className = "timeline-empty";
+            empty.textContent = key === "video" ? "Add video media" : key === "video2" ? "Overlay track" : key === "audio" ? "Add audio media" : "Text overlays";
+            target.appendChild(empty);
+            return;
+        }
+        clips.forEach(clip => {
+            const block = document.createElement("div");
+            block.className = "clip";
+            block.textContent = clip.name;
+            target.appendChild(block);
+        });
+    });
+    document.getElementById("timeline-duration").textContent = timelineItems.length ? "CLIPS: " + timelineItems.length : "00:00:00";
+}
+
+function openFirstProjectHint() {
+    alert("Create or open a project first to add media to its timeline.");
+}
+
+function showToolNotice(tool) {
+    alert(tool + " tools will be connected in the upcoming editing milestone.");
+}
+
+function showExportNotice() {
+    alert("The export engine is not available yet. It is planned for the rendering milestone.");
+}
+
 refreshProjects();
+refreshMedia();
 </script>
 </body>
 </html>
-
