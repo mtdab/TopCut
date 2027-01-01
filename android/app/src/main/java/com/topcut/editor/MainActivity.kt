@@ -399,6 +399,49 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun loadTimeline(projectId: String): String {
+            return try {
+                val project = projectRepository.load(projectId)
+                val result = JSONArray()
+                project?.clips?.forEach { clip ->
+                    result.put(JSONObject(clip.toString()))
+                }
+                result.toString()
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveTimeline(projectId: String, clipsJson: String): Boolean {
+            return try {
+                val project = projectRepository.load(projectId) ?: return false
+                val incoming = JSONArray(clipsJson)
+                val clips = mutableListOf<JSONObject>()
+
+                for (index in 0 until incoming.length()) {
+                    val clip = incoming.optJSONObject(index) ?: continue
+                    val id = clip.optString("id")
+                    val uri = clip.optString("uri")
+                    val track = clip.optString("track")
+                    val duration = clip.optLong("durationUs", 0L)
+
+                    if (id.isBlank() || uri.isBlank()) continue
+                    if (track !in setOf("video", "video2", "audio", "text")) continue
+                    if (duration <= 0L) continue
+
+                    clips.add(JSONObject(clip.toString()))
+                }
+
+                project.clips = clips
+                projectRepository.save(project)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun listMedia(): String = mediaRepository.load().toString()
 
         @JavascriptInterface
