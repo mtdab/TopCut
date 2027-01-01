@@ -11,13 +11,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
-import com.topcut.editor.project.ProjectRepository
 import org.json.JSONObject
+import com.topcut.editor.media.MediaRepository
+import com.topcut.editor.project.ProjectRepository
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
     private lateinit var projectRepository: ProjectRepository
+    private lateinit var mediaRepository: MediaRepository
 
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
@@ -48,6 +50,10 @@ class MainActivity : ComponentActivity() {
             mediaArray.put(item)
         }
 
+        if (::mediaRepository.isInitialized) {
+            mediaRepository.save(mediaArray)
+        }
+
         if (::webView.isInitialized) {
             webView.post {
                 if (!isFinishing && !isDestroyed) {
@@ -62,7 +68,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         projectRepository = ProjectRepository(this)
+        mediaRepository = MediaRepository(this)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler(
@@ -91,7 +99,6 @@ class MainActivity : ComponentActivity() {
                     request: WebResourceRequest
                 ): Boolean {
                     val url = request.url
-
                     return !(
                         url.scheme == "https" &&
                         url.host == APP_ASSET_HOST
@@ -100,7 +107,6 @@ class MainActivity : ComponentActivity() {
             }
 
             addJavascriptInterface(TopCutBridge(), "TopCutAndroid")
-
             loadUrl("https://$APP_ASSET_HOST/assets/web/index.html")
         }
 
@@ -160,11 +166,15 @@ class MainActivity : ComponentActivity() {
         fun createProject(name: String): String {
             return try {
                 val project = projectRepository.create(name)
-                JSONObject().put("ok", true)
-                    .put("project", project.toJson()).toString()
+                JSONObject()
+                    .put("ok", true)
+                    .put("project", project.toJson())
+                    .toString()
             } catch (e: Exception) {
-                JSONObject().put("ok", false)
-                    .put("error", e.message ?: "Project creation failed").toString()
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", e.message ?: "Project creation failed")
+                    .toString()
             }
         }
 
@@ -177,6 +187,11 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
                 "[]"
             }
+        }
+
+        @JavascriptInterface
+        fun listMedia(): String {
+            return mediaRepository.load().toString()
         }
 
         @JavascriptInterface
