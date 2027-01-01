@@ -783,12 +783,10 @@ class MainActivity : ComponentActivity() {
 
         fun removeMedia(uri: String): Boolean {
             return try {
-                val removed = mediaRepository.remove(uri)
+                mediaRepository.remove(uri)
 
-                if (removed) {
-                    synchronized(thumbnailCache) {
-                        thumbnailCache.remove(uri)
-                    }
+                synchronized(thumbnailCache) {
+                    thumbnailCache.remove(uri)
                 }
 
                 try {
@@ -798,7 +796,7 @@ class MainActivity : ComponentActivity() {
                     )
                 } catch (_: Exception) {}
 
-                removed
+                true
             } catch (_: Exception) {
                 false
             }
