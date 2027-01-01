@@ -63,6 +63,17 @@ button:active{transform:scale(.98)}
 .preview-play{background:var(--lime);color:#111;border-radius:7px;padding:9px 12px;font-size:10px;font-weight:900}
 .preview-time{font-size:10px;color:#bbb;font-variant-numeric:tabular-nums;white-space:nowrap}
 #preview-seek{width:100%;accent-color:var(--lime)}
+
+.effects-panel{margin-top:20px;padding:16px;background:#1b1b1b;border:1px solid #383838;border-radius:13px}
+.effects-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+.effects-heading h3{font-size:14px;margin:0}
+.effect-row{display:grid;grid-template-columns:100px 1fr 40px;align-items:center;gap:8px;margin:13px 0;font-size:11px;color:#ccc}
+.effect-row input{width:100%;accent-color:var(--lime)}
+.effect-value{text-align:right;color:var(--lime);font-size:10px}
+.filter-list{display:flex;gap:8px;overflow-x:auto;padding:5px 0 12px}
+.filter-option{flex-shrink:0;padding:9px 13px;border:1px solid #444;border-radius:8px;background:#252525;font-size:10px}
+.filter-option.active{background:var(--lime);color:#111;border-color:var(--lime)}
+.keyframe-button{background:#303030;border:1px solid #555;border-radius:8px;padding:10px;font-size:11px;width:100%;margin-top:8px}
 </style>
 </head>
 <body>
@@ -115,6 +126,21 @@ button:active{transform:scale(.98)}
 </div>
 <div class="media-drawer"><h3>Project Media</h3><p>Tap Add to place imported media on the timeline.</p><div id="editor-media-list"><div class="timeline-empty">No media available. Import media first.</div></div></div>
 <p class="editor-note">Workspace foundation: clips are currently arranged in this session only. Playback, trimming, effects, project timeline saving and rendering will be implemented in upcoming milestones.</p>
+
+<div class="effects-panel" id="effects-panel">
+<div class="effects-heading"><h3>Video Effects</h3><span style="font-size:10px;color:#999">SELECTED CLIP</span></div>
+<div class="filter-list" id="filter-list">
+<button class="filter-option active" data-filter="none">Original</button>
+<button class="filter-option" data-filter="cinema">Cinema</button>
+<button class="filter-option" data-filter="vintage">Vintage</button>
+<button class="filter-option" data-filter="mono">Mono</button>
+<button class="filter-option" data-filter="warm">Warm</button>
+</div>
+<div id="effect-sliders"></div>
+<button class="keyframe-button" onclick="addEffectKeyframe()">◇ ADD KEYFRAME</button>
+<p class="editor-note" id="effect-status">Select a clip to configure its effects.</p>
+</div>
+
 </main>
 
 <script>
@@ -312,6 +338,164 @@ function syncPreviewInfo() {
 window.addEventListener("resize", updatePreviewBounds);
 window.addEventListener("scroll", updatePreviewBounds);
 
+
+const effectDefaults = {
+    brightness: 0,
+    contrast: 100,
+    saturation: 100,
+    temperature: 0,
+    tint: 0,
+    filter: "none"
+};
+
+let effectSettings = {...effectDefaults};
+let selectedEffectClip = null;
+let effectKeyframes = [];
+
+const effectDefinitions = [
+    ["brightness", "Brightness", -100, 100, 0],
+    ["contrast", "Contrast", 0, 200, 100],
+    ["saturation", "Saturation", 0, 200, 100],
+    ["temperature", "Temperature", -100, 100, 0],
+    ["tint", "Tint", -100, 100, 0]
+];
+
+function renderEffectSliders() {
+    const container = document.getElementById("effect-sliders");
+    if (!container) return;
+    container.innerHTML = "";
+
+    effectDefinitions.forEach(([key, label, min, max]) => {
+        const row = document.createElement("div");
+        row.className = "effect-row";
+
+        const title = document.createElement("span");
+        title.textContent = label;
+
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = min;
+        slider.max = max;
+        slider.value = effectSettings[key];
+
+        const value = document.createElement("span");
+        value.className = "effect-value";
+        value.textContent = effectSettings[key];
+
+        slider.oninput = () => {
+            effectSettings[key] = Number(slider.value);
+            value.textContent = slider.value;
+            applyEffectPreview();
+            saveClipEffects();
+        };
+
+        row.append(title, slider, value);
+        container.appendChild(row);
+    });
+}
+
+function selectEffectClip(clip) {
+    selectedEffectClip = clip;
+    effectSettings = {...effectDefaults};
+    effectKeyframes = [];
+
+    if (window.TopCutAndroid && clip) {
+        try {
+            const saved = JSON.parse(
+                window.TopCutAndroid.loadClipEffect(clip.id)
+            );
+            if (saved) {
+                effectSettings = {...effectSettings, ...saved.settings};
+                effectKeyframes = saved.keyframes || [];
+            }
+        } catch (_) {}
+    }
+
+    renderEffectSliders();
+    document.getElementById("effect-status").textContent =
+        clip ? "Editing effects for " + clip.name : "Select a clip first.";
+}
+
+function applyEffectPreview() {
+    if (window.TopCutAndroid && window.TopCutAndroid.applyPreviewEffects) TopCutAndroid.applyPreviewEffects(JSON.stringify(effectSettings));
+
+    const area = document.getElementById("preview-area");
+    if (!area) return;
+
+    const brightness = 100 + effectSettings.brightness;
+    const contrast = effectSettings.contrast;
+    const saturation = effectSettings.saturation;
+
+    area.style.filter =
+        `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+}
+
+function saveClipEffects() {
+    if (window.TopCutAndroid && window.TopCutAndroid.applyPreviewEffects) TopCutAndroid.applyPreviewEffects(JSON.stringify(effectSettings));
+
+    if (!selectedEffectClip || !window.TopCutAndroid) return;
+
+    const payload = {
+        settings: effectSettings,
+        keyframes: effectKeyframes
+    };
+
+    window.TopCutAndroid.saveClipEffect(
+        selectedEffectClip.id,
+        JSON.stringify(payload)
+    );
+}
+
+function addEffectKeyframe() {
+    if (!selectedEffectClip) {
+        alert("Select a video clip first.");
+        return;
+    }
+
+    const time = window.TopCutAndroid
+        ? window.TopCutAndroid.getPreviewPosition()
+        : 0;
+
+    effectKeyframes.push({
+        timeMs: time,
+        settings: {...effectSettings}
+    });
+
+    saveClipEffects();
+    document.getElementById("effect-status").textContent =
+        effectKeyframes.length + " keyframe(s) saved.";
+}
+
+function chooseFilter(filter) {
+    effectSettings.filter = filter;
+
+    document.querySelectorAll(".filter-option").forEach(button => {
+        button.classList.toggle(
+            "active",
+            button.dataset.filter === filter
+        );
+    });
+
+    const presets = {
+        none: {},
+        cinema: {contrast: 115, saturation: 85},
+        vintage: {contrast: 90, saturation: 75, temperature: 25},
+        mono: {saturation: 0, contrast: 115},
+        warm: {temperature: 35, saturation: 110}
+    };
+
+    effectSettings = {...effectDefaults, ...presets[filter], filter};
+    renderEffectSliders();
+    applyEffectPreview();
+    saveClipEffects();
+}
+
+document.querySelectorAll(".filter-option").forEach(button => {
+    button.addEventListener("click", () => chooseFilter(button.dataset.filter));
+});
+
+renderEffectSliders();
+
 function refreshProjects() {
     const container = document.getElementById("recent-projects");
     if (!container || !window.TopCutAndroid) return;
@@ -404,12 +588,16 @@ function addMediaToTimeline(media) {
     if (!activeProject) return;
     const mime = media.mimeType || "";
     const track = mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "video2";
-    timelineItems.push({
+    const clip = {
         id: String(Date.now()) + "-" + String(timelineItems.length),
         name: media.name || "Untitled media",
         track: track
-    });
-    if (mime.startsWith("video/")) selectPreview(media);
+    };
+    timelineItems.push(clip);
+    if (mime.startsWith("video/")) {
+        selectPreview(media);
+        selectEffectClip(clip);
+    }
     renderTimeline();
 }
 
@@ -435,6 +623,7 @@ function renderTimeline() {
             const block = document.createElement("div");
             block.className = "clip";
             block.textContent = clip.name;
+            block.onclick = () => selectEffectClip(clip);
             target.appendChild(block);
         });
     });

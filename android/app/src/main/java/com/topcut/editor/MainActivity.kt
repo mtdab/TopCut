@@ -14,6 +14,11 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.Brightness
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.Effect
 import org.json.JSONArray
 import org.json.JSONObject
 import com.topcut.editor.media.MediaRepository
@@ -23,6 +28,7 @@ import com.topcut.editor.effects.EffectSettings
 import com.topcut.editor.effects.KeyframeTrack
 import com.topcut.editor.effects.ClipEffect
 
+@OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var root: FrameLayout
@@ -82,6 +88,7 @@ class MainActivity : ComponentActivity() {
         effectRepository = EffectRepository(this)
 
         player = ExoPlayer.Builder(this).build()
+        player.setVideoEffects(emptyList())
         playerView = PlayerView(this).apply {
             player = this@MainActivity.player
             useController = false
@@ -136,6 +143,41 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(root)
+    }
+
+
+    private fun buildVideoEffects(settings: JSONObject): List<Effect> {
+        val brightness = (
+            settings.optDouble("brightness", 0.0).toFloat() / 100f
+        ).coerceIn(-1f, 1f)
+
+        val contrast = (
+            (settings.optDouble("contrast", 100.0).toFloat() - 100f) / 100f
+        ).coerceIn(-1f, 1f)
+
+        val saturation = (
+            settings.optDouble("saturation", 100.0).toFloat() - 100f
+        ).coerceIn(-100f, 100f)
+
+        return buildList {
+            if (brightness != 0f) add(Brightness(brightness))
+            if (contrast != 0f) add(Contrast(contrast))
+            if (saturation != 0f) {
+                add(
+                    HslAdjustment.Builder()
+                        .adjustSaturation(saturation)
+                        .build()
+                )
+            }
+        }
+    }
+
+    private fun updatePreviewEffects(settings: JSONObject) {
+        try {
+            player.setVideoEffects(buildVideoEffects(settings))
+        } catch (_: Exception) {
+            // Keep playback alive if a device cannot initialize the effect pipeline.
+        }
     }
 
     private fun updatePlayerBounds(x: Float, y: Float, width: Float, height: Float) {
@@ -288,6 +330,19 @@ class MainActivity : ComponentActivity() {
         }
 
         // Effects persistence bridge
+        @JavascriptInterface
+        fun applyPreviewEffects(payload: String): Boolean {
+            return try {
+                val settings = JSONObject(payload)
+                runOnUiThread {
+                    updatePreviewEffects(settings)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         @JavascriptInterface
         fun loadClipEffect(clipId: String): String {
             return try {
