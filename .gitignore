@@ -1,0 +1,20 @@
+# Gradle
+.gradle/
+**/build/
+
+# Android
+local.properties
+*.iml
+.idea/
+
+# Node
+node_modules/
+dist/
+
+# Generated files
+*.apk
+*.aab
+
+# OS
+.DS_Store
+Thumbs.db
