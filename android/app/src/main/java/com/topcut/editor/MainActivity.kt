@@ -18,6 +18,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.topcut.editor.media.MediaRepository
 import com.topcut.editor.project.ProjectRepository
+import com.topcut.editor.effects.EffectRepository
+import com.topcut.editor.effects.EffectSettings
+import com.topcut.editor.effects.KeyframeTrack
+import com.topcut.editor.effects.ClipEffect
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
@@ -26,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private lateinit var projectRepository: ProjectRepository
     private lateinit var mediaRepository: MediaRepository
+    private lateinit var effectRepository: EffectRepository
 
     @Volatile private var previewDuration = 0L
     @Volatile private var previewPosition = 0L
@@ -38,6 +43,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         val mediaArray = JSONArray()
+
         uris.forEach { uri ->
             try {
                 contentResolver.takePersistableUriPermission(
@@ -73,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
         projectRepository = ProjectRepository(this)
         mediaRepository = MediaRepository(this)
+        effectRepository = EffectRepository(this)
 
         player = ExoPlayer.Builder(this).build()
         playerView = PlayerView(this).apply {
@@ -125,10 +132,7 @@ class MainActivity : ComponentActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
             )
-            addView(
-                playerView,
-                FrameLayout.LayoutParams(1, 1)
-            )
+            addView(playerView, FrameLayout.LayoutParams(1, 1))
         }
 
         setContentView(root)
@@ -150,11 +154,13 @@ class MainActivity : ComponentActivity() {
             leftMargin = left
             topMargin = top
         }
+
         playerView.layoutParams = params
     }
 
     private fun getFileName(uri: Uri): String {
         var result = "Unknown media"
+
         try {
             contentResolver.query(
                 uri,
@@ -167,6 +173,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } catch (_: Exception) {}
+
         return result
     }
 
@@ -279,6 +286,50 @@ class MainActivity : ComponentActivity() {
             previewDuration = player.duration.takeIf { it > 0 } ?: 0L
             return previewDuration
         }
+
+        // Effects persistence bridge
+        @JavascriptInterface
+        fun loadClipEffect(clipId: String): String {
+            return try {
+                effectRepository.load(clipId)?.toJson()?.toString() ?: "null"
+            } catch (_: Exception) {
+                "null"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveClipEffect(clipId: String, payload: String): Boolean {
+            return try {
+                val json = JSONObject(payload)
+                val settings = EffectSettings.fromJson(
+                    json.optJSONObject("settings") ?: JSONObject()
+                )
+                val keyframes = KeyframeTrack.load(
+                    json.optJSONArray("keyframes") ?: JSONArray()
+                )
+
+                effectRepository.save(
+                    ClipEffect(
+                        clipId = clipId,
+                        settings = settings,
+                        keyframes = keyframes
+                    )
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteClipEffect(clipId: String): Boolean {
+            return try {
+                effectRepository.delete(clipId)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     override fun onPause() {
@@ -292,6 +343,7 @@ class MainActivity : ComponentActivity() {
             webView.stopLoading()
             webView.destroy()
         }
+
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }

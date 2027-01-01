@@ -5,26 +5,26 @@ import org.json.JSONObject
 
 data class EffectSettings(
     val brightness: Float = 0f,
-    val contrast: Float = 1f,
-    val saturation: Float = 1f,
+    val contrast: Float = 100f,
+    val saturation: Float = 100f,
     val temperature: Float = 0f,
     val tint: Float = 0f,
     val filter: String = "none"
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("brightness", brightness.toDouble())
-        put("contrast", contrast.toDouble())
-        put("saturation", saturation.toDouble())
-        put("temperature", temperature.toDouble())
-        put("tint", tint.toDouble())
+    fun toJson() = JSONObject().apply {
+        put("brightness", brightness)
+        put("contrast", contrast)
+        put("saturation", saturation)
+        put("temperature", temperature)
+        put("tint", tint)
         put("filter", filter)
     }
 
     companion object {
         fun fromJson(json: JSONObject) = EffectSettings(
             brightness = json.optDouble("brightness", 0.0).toFloat(),
-            contrast = json.optDouble("contrast", 1.0).toFloat(),
-            saturation = json.optDouble("saturation", 1.0).toFloat(),
+            contrast = json.optDouble("contrast", 100.0).toFloat(),
+            saturation = json.optDouble("saturation", 100.0).toFloat(),
             temperature = json.optDouble("temperature", 0.0).toFloat(),
             tint = json.optDouble("tint", 0.0).toFloat(),
             filter = json.optString("filter", "none")
@@ -37,10 +37,10 @@ data class Keyframe(
     val property: String,
     val value: Float
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
+    fun toJson() = JSONObject().apply {
         put("timeMs", timeMs)
         put("property", property)
-        put("value", value.toDouble())
+        put("value", value)
     }
 }
 
@@ -56,58 +56,79 @@ class KeyframeTrack {
     }
 
     fun remove(timeMs: Long, property: String) {
-        frames.removeAll {
-            it.timeMs == timeMs && it.property == property
-        }
+        frames.removeAll { it.timeMs == timeMs && it.property == property }
     }
 
     fun all(): List<Keyframe> = frames.toList()
 
-    fun valueAt(property: String, timeMs: Long): Float? {
-        val points = frames
-            .filter { it.property == property }
-            .sortedBy { it.timeMs }
+    fun valueAt(property: String, timeMs: Long, fallback: Float): Float {
+        val matching = frames.filter { it.property == property }.sortedBy { it.timeMs }
+        if (matching.isEmpty()) return fallback
 
-        if (points.isEmpty()) return null
-        if (timeMs <= points.first().timeMs) return points.first().value
-        if (timeMs >= points.last().timeMs) return points.last().value
+        val before = matching.lastOrNull { it.timeMs <= timeMs }
+        val after = matching.firstOrNull { it.timeMs >= timeMs }
 
-        val rightIndex = points.indexOfFirst { it.timeMs >= timeMs }
-        val left = points[rightIndex - 1]
-        val right = points[rightIndex]
+        if (before == null) return after!!.value
+        if (after == null) return before.value
+        if (before.timeMs == after.timeMs) return before.value
 
-        val span = (right.timeMs - left.timeMs).toFloat()
-        if (span <= 0f) return right.value
+        val progress = (timeMs - before.timeMs).toFloat() /
+            (after.timeMs - before.timeMs).toFloat()
 
-        val progress = (timeMs - left.timeMs) / span
-        return left.value + (right.value - left.value) * progress
+        return before.value + (after.value - before.value) * progress
     }
 
-    fun toJson(): JSONArray = JSONArray().apply {
+    fun toJson() = JSONArray().apply {
         frames.forEach { put(it.toJson()) }
     }
 
-    fun load(json: JSONArray) {
-        frames.clear()
-        for (i in 0 until json.length()) {
-            val item = json.optJSONObject(i) ?: continue
-            add(
-                Keyframe(
-                    timeMs = item.optLong("timeMs"),
-                    property = item.optString("property"),
-                    value = item.optDouble("value").toFloat()
-                )
-            )
+    companion object {
+        fun load(array: JSONArray): KeyframeTrack {
+            val track = KeyframeTrack()
+
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val time = item.optLong("timeMs", 0L)
+
+                if (item.has("property")) {
+                    track.add(
+                        Keyframe(
+                            time,
+                            item.optString("property"),
+                            item.optDouble("value", 0.0).toFloat()
+                        )
+                    )
+                } else {
+                    // Supports the grouped keyframe format from the earlier editor UI.
+                    val settings = item.optJSONObject("settings") ?: continue
+                    val keys = settings.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (key == "filter") continue
+                        if (settings.has(key)) {
+                            track.add(
+                                Keyframe(
+                                    time,
+                                    key,
+                                    settings.optDouble(key, 0.0).toFloat()
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            return track
         }
     }
 }
 
 data class ClipEffect(
     val clipId: String,
-    var settings: EffectSettings = EffectSettings(),
+    val settings: EffectSettings = EffectSettings(),
     val keyframes: KeyframeTrack = KeyframeTrack()
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
+    fun toJson() = JSONObject().apply {
         put("clipId", clipId)
         put("settings", settings.toJson())
         put("keyframes", keyframes.toJson())
