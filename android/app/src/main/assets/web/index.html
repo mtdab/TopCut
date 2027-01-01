@@ -123,7 +123,6 @@ padding:9px 11px;font-size:10px
 .timeline-empty{white-space:nowrap}
 
 
-<style>
 .export-dialog{position:fixed;inset:0;z-index:1000;background:#000c;
 display:flex;align-items:center;justify-content:center;padding:18px}
 .export-dialog.hidden{display:none}
@@ -138,6 +137,9 @@ padding:12px;font-size:13px}
 .export-actions button{flex:1;padding:12px;border-radius:8px;
 border:1px solid #555;background:#333;color:#fff;font-size:11px}
 .export-actions .primary-control{background:var(--lime);color:#111}
+.export-progress{height:8px;background:#101010;border:1px solid #444;border-radius:99px;overflow:hidden;margin-top:16px}
+#export-progress-fill{height:100%;width:0;background:var(--lime);transition:width .2s}
+.export-card select:disabled,.export-actions button:disabled{opacity:.45}
 </style>
 
 </head>
@@ -180,14 +182,31 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
         <h2>EXPORT PROJECT</h2>
         <label for="export-name">File name</label>
         <input id="export-name" value="TopCut_Export" maxlength="60">
-        <label for="export-format">File format</label>
+        <label for="export-format">Format</label>
         <select id="export-format">
-            <option value="mp4">MP4 — Video + audio</option>
-            <option value="mp3" disabled>MP3 — Audio only (coming later)</option>
+            <option value="mp4">MP4 — Video + mixed audio</option>
+            <option value="m4a">M4A — Audio only</option>
+            <option value="mp3" disabled>MP3 — Not supported by Android encoder</option>
         </select>
-        <p class="editor-note">MP4 export uses the primary VIDEO 1 track. Audio embedded in source videos is retained.</p>
+        <label for="export-resolution">Video resolution</label>
+        <select id="export-resolution">
+            <option value="project">Use project dimensions</option>
+            <option value="720">720p</option>
+            <option value="1080" selected>1080p</option>
+            <option value="1440">1440p</option>
+        </select>
+        <label for="export-fps">Frame rate</label>
+        <select id="export-fps">
+            <option value="project">Use project frame rate</option>
+            <option value="24">24 FPS</option>
+            <option value="30" selected>30 FPS</option>
+            <option value="60">60 FPS</option>
+        </select>
+        <p class="editor-note">MP4 combines VIDEO 1, VIDEO 2 overlays and AUDIO 1. Brightness, contrast, saturation and their keyframes are rendered. M4A exports timeline audio. MP3 encoding is not available yet.</p>
+        <div class="export-progress"><div id="export-progress-fill"></div></div>
+        <p id="export-progress-label" class="editor-note">0%</p>
         <div class="export-actions">
-            <button onclick="closeExportDialog()">CANCEL</button>
+            <button onclick="cancelTopCutExport()" id="cancel-export-button">CANCEL</button>
             <button class="primary-control" id="start-export-button" onclick="startTopCutExport()">START EXPORT</button>
         </div>
         <p id="export-status" class="editor-note">Ready to export.</p>
@@ -1396,10 +1415,22 @@ function openExportDialog() {
     }
     document.getElementById("export-dialog").classList.remove("hidden");
     document.getElementById("export-status").textContent = "Ready to export.";
+    document.getElementById("export-progress-fill").style.width = "0%";
+    document.getElementById("export-progress-label").textContent = "0%";
+    document.getElementById("export-format").onchange = () => {
+        const audioOnly = document.getElementById("export-format").value === "m4a";
+        document.getElementById("export-resolution").disabled = audioOnly;
+        document.getElementById("export-fps").disabled = audioOnly;
+    };
+    document.getElementById("export-format").onchange();
 }
 
 function closeExportDialog() {
     document.getElementById("export-dialog").classList.add("hidden");
+}
+
+function cancelTopCutExport() {
+    if (window.TopCutAndroid) window.TopCutAndroid.cancelExport();
 }
 
 function startTopCutExport() {
@@ -1407,58 +1438,69 @@ function startTopCutExport() {
         alert("Android export engine is unavailable.");
         return;
     }
-
     const format = document.getElementById("export-format").value;
-    if (format !== "mp4") {
-        alert("This format is not available yet.");
+    if (format === "mp3") {
+        alert("MP3 encoding is not supported by the current Android export engine. Choose M4A for audio-only export.");
         return;
     }
-
     const clips = timelineItems.filter(clip =>
-        clip.track === "video" &&
-        (clip.mimeType || "").startsWith("video/")
+        (clip.track === "video" || clip.track === "video2" || clip.track === "audio") &&
+        ((clip.mimeType || "").startsWith("video/") ||
+         (clip.mimeType || "").startsWith("audio/"))
     );
-
     if (!clips.length) {
-        alert("Add at least one video clip to VIDEO 1 first.");
+        alert("Add media to VIDEO 1, VIDEO 2 or AUDIO 1 first.");
         return;
     }
-
+    const resolution = document.getElementById("export-resolution").value;
+    const projectWidth = Number(activeProject.width) || 1920;
+    const projectHeight = Number(activeProject.height) || 1080;
+    const targetHeight = resolution === "project" ? projectHeight : Number(resolution);
+    const scale = targetHeight / projectHeight;
+    const width = Math.max(128, Math.round(projectWidth * scale / 2) * 2);
+    const height = Math.max(128, Math.round(targetHeight / 2) * 2);
+    const fpsChoice = document.getElementById("export-fps").value;
+    const fps = fpsChoice === "project"
+        ? (Number(activeProject.frameRate) || 30)
+        : Number(fpsChoice);
+    const config = {
+        fileName: document.getElementById("export-name").value.trim() || "TopCut_Export",
+        format, width, height, fps
+    };
     const button = document.getElementById("start-export-button");
-    const status = document.getElementById("export-status");
-    const name = document.getElementById("export-name").value.trim() || "TopCut_Export";
-
     button.disabled = true;
     button.textContent = "RENDERING...";
-    status.textContent = "Preparing video render. Keep TopCut open while exporting.";
-
+    document.getElementById("export-status").textContent =
+        "Preparing timeline render. Keep TopCut open.";
+    document.getElementById("cancel-export-button").textContent = "CANCEL EXPORT";
     const started = window.TopCutAndroid.startExport(
-        JSON.stringify(clips),
-        name
+        JSON.stringify(clips), JSON.stringify(config)
     );
-
     if (!started) {
         button.disabled = false;
         button.textContent = "START EXPORT";
-        status.textContent = "Could not start export. Check the timeline and try again.";
+        document.getElementById("export-status").textContent = "Could not start export.";
     }
 }
 
-window.onTopCutExportFinished = function(result) {
-    const button = document.getElementById("start-export-button");
-    const status = document.getElementById("export-status");
-
-    button.disabled = false;
-    button.textContent = "START EXPORT";
-    status.textContent = result.message || "Export finished.";
-
-    if (result.success) {
-        alert("TopCut export complete!\\n" + result.message);
-    } else {
-        alert("TopCut export error:\\n" + result.message);
-    }
+window.onTopCutExportProgress = function(progress) {
+    const value = Math.max(0, Math.min(100, Number(progress) || 0));
+    document.getElementById("export-progress-fill").style.width = value + "%";
+    document.getElementById("export-progress-label").textContent = value + "%";
 };
 
+window.onTopCutExportFinished = function(result) {
+    const button = document.getElementById("start-export-button");
+    button.disabled = false;
+    button.textContent = "START EXPORT";
+    document.getElementById("export-status").textContent =
+        result.message || "Export finished.";
+    document.getElementById("cancel-export-button").textContent = "CLOSE";
+    if (result.success) {
+        document.getElementById("export-progress-fill").style.width = "100%";
+        document.getElementById("export-progress-label").textContent = "100%";
+    }
+};
 
 refreshProjects();
 refreshMedia();
