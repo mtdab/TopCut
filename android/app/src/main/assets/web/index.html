@@ -73,6 +73,17 @@ button:active{transform:scale(.98)}
 .filter-list{display:flex;gap:8px;overflow-x:auto;padding:5px 0 12px}
 .filter-option{flex-shrink:0;padding:9px 13px;border:1px solid #444;border-radius:8px;background:#252525;font-size:10px}
 .filter-option.active{background:var(--lime);color:#111;border-color:var(--lime)}
+
+.keyframe-controls{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.keyframe-controls button{flex:1;min-width:85px;background:#292929;
+border:1px solid #484848;border-radius:7px;padding:9px 6px;
+font-size:9px;color:#ddd}
+#effect-keyframe-list{display:flex;gap:7px;overflow-x:auto;
+padding:10px 0 3px;min-height:8px}
+.effect-keyframe-item{flex:0 0 auto;background:#252525;
+border:1px solid #484848;border-radius:7px;padding:8px 10px;
+font-size:10px;color:#ddd}
+.effect-keyframe-item.active{border-color:var(--lime);color:var(--lime)}
 .keyframe-button{background:#303030;border:1px solid #555;border-radius:8px;padding:10px;font-size:11px;width:100%;margin-top:8px}
 
 .project-tools{display:flex;gap:8px;margin:12px 0}
@@ -193,6 +204,12 @@ padding:9px 11px;font-size:10px
 </div>
 <div id="effect-sliders"></div>
 <button class="keyframe-button" onclick="addEffectKeyframe()">◇ ADD KEYFRAME</button>
+<div class="keyframe-controls">
+    <button onclick="jumpEffectKeyframe(-1)">◀ PREVIOUS</button>
+    <button onclick="jumpEffectKeyframe(1)">NEXT ▶</button>
+    <button onclick="removeEffectKeyframe()">DELETE FRAME</button>
+</div>
+<div id="effect-keyframe-list"></div>
 <p class="editor-note" id="effect-status">Select a clip to configure its effects.</p>
 </div>
 
@@ -418,6 +435,9 @@ function syncPreviewInfo() {
     if (!window.TopCutAndroid) return;
     const position = window.TopCutAndroid.getPreviewPosition();
     const duration = window.TopCutAndroid.getPreviewDuration();
+    if (selectedEffectClip && effectKeyframes.length) {
+        applyKeyframedEffects(position);
+    }
     document.getElementById("preview-time").textContent =
         formatPreviewTime(position) + " / " + formatPreviewTime(duration);
     document.getElementById("preview-seek").value =
@@ -450,6 +470,7 @@ window.addEventListener("resize", updatePreviewBounds);
 window.addEventListener("scroll", updatePreviewBounds);
 
 
+
 const effectDefaults = {
     brightness: 0,
     contrast: 100,
@@ -462,14 +483,22 @@ const effectDefaults = {
 let effectSettings = {...effectDefaults};
 let selectedEffectClip = null;
 let effectKeyframes = [];
+let activeEffectKeyframeTime = -1;
+let lastAppliedEffectPayload = "";
 
 const effectDefinitions = [
-    ["brightness", "Brightness", -100, 100, 0],
-    ["contrast", "Contrast", 0, 200, 100],
-    ["saturation", "Saturation", 0, 200, 100],
-    ["temperature", "Temperature", -100, 100, 0],
-    ["tint", "Tint", -100, 100, 0]
+    ["brightness", "Brightness", -100, 100],
+    ["contrast", "Contrast", 0, 200],
+    ["saturation", "Saturation", 0, 200],
+    ["temperature", "Temperature", -100, 100],
+    ["tint", "Tint", -100, 100]
 ];
+
+function effectTime() {
+    return window.TopCutAndroid
+        ? Math.max(0, Number(TopCutAndroid.getPreviewPosition()) || 0)
+        : 0;
+}
 
 function renderEffectSliders() {
     const container = document.getElementById("effect-sliders");
@@ -487,6 +516,7 @@ function renderEffectSliders() {
         slider.type = "range";
         slider.min = min;
         slider.max = max;
+        slider.step = 1;
         slider.value = effectSettings[key];
 
         const value = document.createElement("span");
@@ -509,26 +539,57 @@ function selectEffectClip(clip) {
     selectedEffectClip = clip;
     effectSettings = {...effectDefaults};
     effectKeyframes = [];
+    activeEffectKeyframeTime = -1;
+    lastAppliedEffectPayload = "";
 
     if (window.TopCutAndroid && clip) {
         try {
             const saved = JSON.parse(
                 window.TopCutAndroid.loadClipEffect(clip.id)
             );
+
             if (saved) {
-                effectSettings = {...effectSettings, ...saved.settings};
-                effectKeyframes = saved.keyframes || [];
+                effectSettings = {
+                    ...effectDefaults,
+                    ...(saved.settings || {})
+                };
+                effectKeyframes = Array.isArray(saved.keyframes)
+                    ? saved.keyframes
+                    .filter(frame =>
+                        frame && Number.isFinite(Number(frame.timeMs)) &&
+                        frame.settings && typeof frame.settings === "object"
+                    )
+                    .map(frame => ({
+                        timeMs: Math.max(0, Number(frame.timeMs)),
+                        settings: {...effectDefaults, ...frame.settings}
+                    }))
+                    .sort((a, b) => a.timeMs - b.timeMs)
+                    : [];
             }
         } catch (_) {}
     }
 
     renderEffectSliders();
-    document.getElementById("effect-status").textContent =
-        clip ? "Editing effects for " + clip.name : "Select a clip first.";
+    renderEffectKeyframes();
+    applyEffectPreview();
+
+    const status = document.getElementById("effect-status");
+    if (status) {
+        status.textContent = clip
+            ? "Editing effects for " + clip.name
+            : "Select a clip first.";
+    }
 }
 
 function applyEffectPreview() {
-    if (window.TopCutAndroid && window.TopCutAndroid.applyPreviewEffects) TopCutAndroid.applyPreviewEffects(JSON.stringify(effectSettings));
+    const payload = JSON.stringify(effectSettings);
+
+    if (payload !== lastAppliedEffectPayload &&
+        window.TopCutAndroid &&
+        window.TopCutAndroid.applyPreviewEffects) {
+        window.TopCutAndroid.applyPreviewEffects(payload);
+        lastAppliedEffectPayload = payload;
+    }
 
     const area = document.getElementById("preview-area");
     if (!area) return;
@@ -536,19 +597,22 @@ function applyEffectPreview() {
     const brightness = 100 + effectSettings.brightness;
     const contrast = effectSettings.contrast;
     const saturation = effectSettings.saturation;
+    const warmth = Math.max(0, effectSettings.temperature) / 100;
+    const vintage = effectSettings.filter === "vintage" ? 0.12 : 0;
 
     area.style.filter =
-        `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+        `brightness(${brightness}%) contrast(${contrast}%) ` +
+        `saturate(${saturation}%) sepia(${warmth + vintage})`;
 }
 
 function saveClipEffects() {
-    if (window.TopCutAndroid && window.TopCutAndroid.applyPreviewEffects) TopCutAndroid.applyPreviewEffects(JSON.stringify(effectSettings));
-
     if (!selectedEffectClip || !window.TopCutAndroid) return;
 
     const payload = {
         settings: effectSettings,
         keyframes: effectKeyframes
+            .slice()
+            .sort((a, b) => a.timeMs - b.timeMs)
     };
 
     window.TopCutAndroid.saveClipEffect(
@@ -557,36 +621,168 @@ function saveClipEffects() {
     );
 }
 
+function renderEffectKeyframes() {
+    const container = document.getElementById("effect-keyframe-list");
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    const sorted = effectKeyframes.slice()
+        .sort((a, b) => a.timeMs - b.timeMs);
+
+    sorted.forEach(frame => {
+        const button = document.createElement("button");
+        button.className = "effect-keyframe-item" +
+            (frame.timeMs === activeEffectKeyframeTime ? " active" : "");
+        button.textContent = formatPreviewTime(frame.timeMs);
+
+        button.onclick = () => {
+            activeEffectKeyframeTime = frame.timeMs;
+            if (window.TopCutAndroid) {
+                window.TopCutAndroid.seekPreview(frame.timeMs);
+            }
+            effectSettings = {...effectDefaults, ...frame.settings};
+            renderEffectSliders();
+            renderEffectKeyframes();
+            applyEffectPreview();
+        };
+
+        container.appendChild(button);
+    });
+}
+
 function addEffectKeyframe() {
     if (!selectedEffectClip) {
         alert("Select a video clip first.");
         return;
     }
 
-    const time = window.TopCutAndroid
-        ? window.TopCutAndroid.getPreviewPosition()
-        : 0;
+    const time = effectTime();
+    const existing = effectKeyframes.findIndex(
+        frame => frame.timeMs === time
+    );
 
-    effectKeyframes.push({
+    const frame = {
         timeMs: time,
         settings: {...effectSettings}
-    });
+    };
 
+    if (existing >= 0) {
+        effectKeyframes[existing] = frame;
+    } else {
+        effectKeyframes.push(frame);
+    }
+
+    activeEffectKeyframeTime = time;
+    effectKeyframes.sort((a, b) => a.timeMs - b.timeMs);
     saveClipEffects();
+    renderEffectKeyframes();
+
     document.getElementById("effect-status").textContent =
         effectKeyframes.length + " keyframe(s) saved.";
 }
 
-function chooseFilter(filter) {
-    effectSettings.filter = filter;
+function jumpEffectKeyframe(direction) {
+    if (!effectKeyframes.length) return;
 
-    document.querySelectorAll(".filter-option").forEach(button => {
-        button.classList.toggle(
-            "active",
-            button.dataset.filter === filter
+    const current = effectTime();
+    const sorted = effectKeyframes.slice()
+        .sort((a, b) => a.timeMs - b.timeMs);
+
+    let target;
+
+    if (direction < 0) {
+        target = [...sorted].reverse().find(frame =>
+            frame.timeMs < current - 1
+        ) || sorted[0];
+    } else {
+        target = sorted.find(frame =>
+            frame.timeMs > current + 1
+        ) || sorted[sorted.length - 1];
+    }
+
+    activeEffectKeyframeTime = target.timeMs;
+
+    if (window.TopCutAndroid) {
+        window.TopCutAndroid.seekPreview(target.timeMs);
+    }
+
+    effectSettings = {...effectDefaults, ...target.settings};
+    renderEffectSliders();
+    renderEffectKeyframes();
+    applyEffectPreview();
+}
+
+function removeEffectKeyframe() {
+    if (!effectKeyframes.length) return;
+
+    const current = effectTime();
+    let index = effectKeyframes.findIndex(
+        frame => frame.timeMs === activeEffectKeyframeTime
+    );
+
+    if (index < 0) {
+        index = effectKeyframes.findIndex(
+            frame => frame.timeMs === current
         );
+    }
+
+    if (index < 0) {
+        alert("Move the playhead to a keyframe first.");
+        return;
+    }
+
+    effectKeyframes.splice(index, 1);
+    activeEffectKeyframeTime = -1;
+    saveClipEffects();
+    renderEffectKeyframes();
+
+    document.getElementById("effect-status").textContent =
+        effectKeyframes.length + " keyframe(s) remaining.";
+}
+
+function applyKeyframedEffects(positionMs) {
+    if (!selectedEffectClip || !effectKeyframes.length) return;
+
+    const frames = effectKeyframes.slice()
+        .sort((a, b) => a.timeMs - b.timeMs);
+
+    const before = [...frames].reverse().find(
+        frame => frame.timeMs <= positionMs
+    );
+    const after = frames.find(
+        frame => frame.timeMs >= positionMs
+    );
+
+    if (!before && !after) return;
+
+    const left = before || after;
+    const right = after || before;
+    const span = right.timeMs - left.timeMs;
+    const progress = span > 0
+        ? Math.max(0, Math.min(1, (positionMs - left.timeMs) / span))
+        : 0;
+
+    const next = {...effectDefaults};
+
+    effectDefinitions.forEach(([key]) => {
+        const a = Number(left.settings[key]);
+        const b = Number(right.settings[key]);
+        next[key] = Number.isFinite(a) && Number.isFinite(b)
+            ? a + (b - a) * progress
+            : effectDefaults[key];
     });
 
+    next.filter = progress < 1
+        ? (left.settings.filter || "none")
+        : (right.settings.filter || "none");
+
+    effectSettings = next;
+    renderEffectSliders();
+    applyEffectPreview();
+}
+
+function chooseFilter(filter) {
     const presets = {
         none: {},
         cinema: {contrast: 115, saturation: 85},
@@ -595,17 +791,32 @@ function chooseFilter(filter) {
         warm: {temperature: 35, saturation: 110}
     };
 
-    effectSettings = {...effectDefaults, ...presets[filter], filter};
+    effectSettings = {
+        ...effectDefaults,
+        ...presets[filter],
+        filter
+    };
+
+    document.querySelectorAll(".filter-option").forEach(button => {
+        button.classList.toggle(
+            "active",
+            button.dataset.filter === filter
+        );
+    });
+
     renderEffectSliders();
     applyEffectPreview();
     saveClipEffects();
 }
 
 document.querySelectorAll(".filter-option").forEach(button => {
-    button.addEventListener("click", () => chooseFilter(button.dataset.filter));
+    button.addEventListener("click", () =>
+        chooseFilter(button.dataset.filter)
+    );
 });
 
 renderEffectSliders();
+
 
 function refreshProjects() {
     const container = document.getElementById("recent-projects");
