@@ -122,6 +122,24 @@ padding:9px 11px;font-size:10px
 .track-content.drop-target{background:#292e1b;outline:1px dashed var(--lime)}
 .timeline-empty{white-space:nowrap}
 
+
+<style>
+.export-dialog{position:fixed;inset:0;z-index:1000;background:#000c;
+display:flex;align-items:center;justify-content:center;padding:18px}
+.export-dialog.hidden{display:none}
+.export-card{width:100%;max-width:440px;background:#202020;
+border:1px solid #444;border-radius:16px;padding:20px}
+.export-card h2{font-size:17px;margin:0 0 18px}
+.export-card label{display:block;color:#bbb;font-size:11px;margin:12px 0 6px}
+.export-card input,.export-card select{width:100%;box-sizing:border-box;
+background:#151515;color:#fff;border:1px solid #444;border-radius:8px;
+padding:12px;font-size:13px}
+.export-actions{display:flex;gap:8px;margin-top:16px}
+.export-actions button{flex:1;padding:12px;border-radius:8px;
+border:1px solid #555;background:#333;color:#fff;font-size:11px}
+.export-actions .primary-control{background:var(--lime);color:#111}
+</style>
+
 </head>
 <body>
 <main class="app" id="home-view">
@@ -154,7 +172,26 @@ padding:9px 11px;font-size:10px
 <div class="editor-top">
 <button class="back-button" onclick="closeEditor()">← HOME</button>
 <div class="editor-title"><h1 id="editor-project-name">Untitled Project</h1><p id="editor-project-meta">PROJECT WORKSPACE</p></div>
-<button class="export-button" onclick="showExportNotice()">EXPORT</button>
+<button class="export-button" onclick="openExportDialog()">EXPORT</button>
+</div>
+
+<div class="export-dialog hidden" id="export-dialog">
+    <div class="export-card">
+        <h2>EXPORT PROJECT</h2>
+        <label for="export-name">File name</label>
+        <input id="export-name" value="TopCut_Export" maxlength="60">
+        <label for="export-format">File format</label>
+        <select id="export-format">
+            <option value="mp4">MP4 — Video + audio</option>
+            <option value="mp3" disabled>MP3 — Audio only (coming later)</option>
+        </select>
+        <p class="editor-note">MP4 export uses the primary VIDEO 1 track. Audio embedded in source videos is retained.</p>
+        <div class="export-actions">
+            <button onclick="closeExportDialog()">CANCEL</button>
+            <button class="primary-control" id="start-export-button" onclick="startTopCutExport()">START EXPORT</button>
+        </div>
+        <p id="export-status" class="editor-note">Ready to export.</p>
+    </div>
 </div>
 <div class="preview" id="preview-area">
 <div class="preview-label">PREVIEW MONITOR</div>
@@ -1351,9 +1388,77 @@ function showToolNotice(tool) {
     alert(tool + " tools will be connected in the upcoming editing milestone.");
 }
 
-function showExportNotice() {
-    alert("The export engine is not available yet. It is planned for the rendering milestone.");
+
+function openExportDialog() {
+    if (!activeProject) {
+        alert("Open a project before exporting.");
+        return;
+    }
+    document.getElementById("export-dialog").classList.remove("hidden");
+    document.getElementById("export-status").textContent = "Ready to export.";
 }
+
+function closeExportDialog() {
+    document.getElementById("export-dialog").classList.add("hidden");
+}
+
+function startTopCutExport() {
+    if (!activeProject || !window.TopCutAndroid) {
+        alert("Android export engine is unavailable.");
+        return;
+    }
+
+    const format = document.getElementById("export-format").value;
+    if (format !== "mp4") {
+        alert("This format is not available yet.");
+        return;
+    }
+
+    const clips = timelineItems.filter(clip =>
+        clip.track === "video" &&
+        (clip.mimeType || "").startsWith("video/")
+    );
+
+    if (!clips.length) {
+        alert("Add at least one video clip to VIDEO 1 first.");
+        return;
+    }
+
+    const button = document.getElementById("start-export-button");
+    const status = document.getElementById("export-status");
+    const name = document.getElementById("export-name").value.trim() || "TopCut_Export";
+
+    button.disabled = true;
+    button.textContent = "RENDERING...";
+    status.textContent = "Preparing video render. Keep TopCut open while exporting.";
+
+    const started = window.TopCutAndroid.startExport(
+        JSON.stringify(clips),
+        name
+    );
+
+    if (!started) {
+        button.disabled = false;
+        button.textContent = "START EXPORT";
+        status.textContent = "Could not start export. Check the timeline and try again.";
+    }
+}
+
+window.onTopCutExportFinished = function(result) {
+    const button = document.getElementById("start-export-button");
+    const status = document.getElementById("export-status");
+
+    button.disabled = false;
+    button.textContent = "START EXPORT";
+    status.textContent = result.message || "Export finished.";
+
+    if (result.success) {
+        alert("TopCut export complete!\\n" + result.message);
+    } else {
+        alert("TopCut export error:\\n" + result.message);
+    }
+};
+
 
 refreshProjects();
 refreshMedia();

@@ -1,6 +1,18 @@
 package com.topcut.editor
 
 import android.net.Uri
+import java.io.FileInputStream
+import java.io.File
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Composition
+import android.provider.MediaStore
+import android.os.Environment
+import android.os.Build
+import android.content.ContentValues
 import java.io.ByteArrayOutputStream
 import android.util.Base64
 import android.media.MediaMetadataRetriever
@@ -47,6 +59,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var previewPosition = 0L
     private var timelinePreviewActive = false
     private var previewClipDurationsMs: List<Long> = emptyList()
+    private var activeExportTransformer: Transformer? = null
 
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
@@ -317,6 +330,177 @@ class MainActivity : ComponentActivity() {
             } ?: -1L
         } catch (_: Exception) {
             -1L
+        }
+    }
+
+
+    private fun notifyExportFinished(success: Boolean, message: String) {
+        if (!::webView.isInitialized) return
+        val json = JSONObject()
+            .put("success", success)
+            .put("message", message)
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.onTopCutExportFinished && window.onTopCutExportFinished(${json});",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun saveExportToMovies(source: File, displayName: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(
+                    MediaStore.Video.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_MOVIES + "/TopCut"
+                )
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+
+            val uri = contentResolver.insert(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: throw IllegalStateException("Cannot create output media entry")
+
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(source).use { input ->
+                        input.copyTo(output)
+                    }
+                } ?: throw IllegalStateException("Cannot open output stream")
+
+                val completed = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, completed, null, null)
+                return uri.toString()
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+
+        val directory = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            ?: throw IllegalStateException("Movie storage unavailable")
+        if (!directory.exists()) directory.mkdirs()
+
+        val destination = File(directory, displayName)
+        FileInputStream(source).use { input ->
+            destination.outputStream().use { output -> input.copyTo(output) }
+        }
+        return destination.absolutePath
+    }
+
+    private fun exportTimelineMp4(clipsJson: String, requestedName: String): Boolean {
+        if (activeExportTransformer != null) return false
+
+        val clips = try {
+            val array = JSONArray(clipsJson)
+            val result = mutableListOf<EditedMediaItem>()
+
+            for (i in 0 until array.length()) {
+                val clip = array.optJSONObject(i) ?: continue
+                if (clip.optString("track") != "video") continue
+
+                val mime = clip.optString("mimeType", "")
+                if (!mime.startsWith("video/")) continue
+
+                val uriString = clip.optString("uri", "")
+                if (uriString.isBlank()) continue
+
+                val sourceStartMs =
+                    (clip.optLong("sourceStartUs", 0L) / 1000L).coerceAtLeast(0L)
+                val durationMs =
+                    (clip.optLong("durationUs", 0L) / 1000L).coerceAtLeast(0L)
+
+                val mediaBuilder = MediaItem.Builder()
+                    .setUri(Uri.parse(uriString))
+
+                if (durationMs > 0L) {
+                    mediaBuilder.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(sourceStartMs)
+                            .setEndPositionMs(sourceStartMs + durationMs)
+                            .build()
+                    )
+                }
+
+                result.add(
+                    EditedMediaItem.Builder(mediaBuilder.build()).build()
+                )
+            }
+            result
+        } catch (error: Exception) {
+            notifyExportFinished(false, "Invalid timeline: ${error.message}")
+            return false
+        }
+
+        if (clips.isEmpty()) {
+            notifyExportFinished(false, "No supported video clips on VIDEO 1.")
+            return false
+        }
+
+        val safeName = requestedName
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .removeSuffix(".mp4")
+            .ifBlank { "TopCut_Export" } + ".mp4"
+
+        val output = File(cacheDir, "topcut_export_${System.currentTimeMillis()}.mp4")
+
+        return try {
+            val sequence = EditedMediaItemSequence.Builder(clips).build()
+            val composition = Composition.Builder(sequence).build()
+
+            val transformer = Transformer.Builder(this)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(
+                        composition: Composition,
+                        exportResult: ExportResult
+                    ) {
+                        try {
+                            val savedUri = saveExportToMovies(output, safeName)
+                            output.delete()
+                            activeExportTransformer = null
+                            notifyExportFinished(
+                                true,
+                                "Export complete! Saved to Movies/TopCut.\\n$savedUri"
+                            )
+                        } catch (error: Exception) {
+                            activeExportTransformer = null
+                            notifyExportFinished(
+                                false,
+                                "Render finished, but saving failed: ${error.message}"
+                            )
+                        }
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        activeExportTransformer = null
+                        output.delete()
+                        notifyExportFinished(
+                            false,
+                            "Export failed: ${exportException.message ?: "Unknown rendering error"}"
+                        )
+                    }
+                })
+                .build()
+
+            activeExportTransformer = transformer
+            transformer.start(composition, output.absolutePath)
+            true
+        } catch (error: Exception) {
+            activeExportTransformer = null
+            output.delete()
+            notifyExportFinished(false, "Could not start export: ${error.message}")
+            false
         }
     }
 
@@ -702,6 +886,20 @@ class MainActivity : ComponentActivity() {
                 false
             }
         }
+
+        @JavascriptInterface
+        fun startExport(clipsJson: String, fileName: String): Boolean {
+            return try {
+                runOnUiThread {
+                    exportTimelineMp4(clipsJson, fileName)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+
     }
 
     override fun onPause() {
