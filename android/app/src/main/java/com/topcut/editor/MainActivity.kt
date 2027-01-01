@@ -97,6 +97,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Volatile
+    private var activityDestroyed = false
+
+    private val previewCacheRunnable = object : Runnable {
+        override fun run() {
+            if (activityDestroyed) return
+
+            if (::player.isInitialized) {
+                try {
+                    if (timelinePreviewActive &&
+                        previewClipDurationsMs.isNotEmpty()) {
+                        val index = player.currentMediaItemIndex.coerceIn(
+                            0, previewClipDurationsMs.lastIndex
+                        )
+                        previewPosition =
+                            previewClipDurationsMs.take(index).sum() +
+                            player.currentPosition.coerceAtLeast(0L)
+                        previewDuration = previewClipDurationsMs.sum()
+                    } else {
+                        previewPosition = player.currentPosition.coerceAtLeast(0L)
+                        previewDuration =
+                            player.duration.takeIf { it > 0L } ?: 0L
+                    }
+                } catch (_: Exception) {}
+            }
+            exportProgressHandler.postDelayed(this, 100L)
+        }
+    }
+
     companion object {
         private const val APP_ASSET_HOST = "appassets.androidplatform.net"
     }
@@ -145,6 +174,7 @@ class MainActivity : ComponentActivity() {
 
         player = ExoPlayer.Builder(this).build()
         player.setVideoEffects(emptyList())
+        exportProgressHandler.post(previewCacheRunnable)
         playerView = PlayerView(this).apply {
             player = this@MainActivity.player
             useController = false
@@ -1074,25 +1104,11 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun getPreviewPosition(): Long {
-            if (timelinePreviewActive && previewClipDurationsMs.isNotEmpty()) {
-                val index = player.currentMediaItemIndex.coerceIn(
-                    0, previewClipDurationsMs.lastIndex
-                )
-                previewPosition = previewClipDurationsMs.take(index).sum() +
-                    player.currentPosition.coerceAtLeast(0L)
-            } else {
-                previewPosition = player.currentPosition.coerceAtLeast(0L)
-            }
             return previewPosition
         }
 
         @JavascriptInterface
         fun getPreviewDuration(): Long {
-            previewDuration = if (timelinePreviewActive) {
-                previewClipDurationsMs.sum()
-            } else {
-                player.duration.takeIf { it > 0 } ?: 0L
-            }
             return previewDuration
         }
 
@@ -1188,6 +1204,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
+        exportProgressHandler.removeCallbacks(previewCacheRunnable)
 
         try {
             activeExportTransformer?.cancel()

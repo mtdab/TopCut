@@ -627,18 +627,39 @@ function selectEffectClip(clip) {
                     ...effectDefaults,
                     ...(saved.settings || {})
                 };
-                effectKeyframes = Array.isArray(saved.keyframes)
-                    ? saved.keyframes
-                    .filter(frame =>
-                        frame && Number.isFinite(Number(frame.timeMs)) &&
-                        frame.settings && typeof frame.settings === "object"
-                    )
-                    .map(frame => ({
-                        timeMs: Math.max(0, Number(frame.timeMs)),
-                        settings: {...effectDefaults, ...frame.settings}
-                    }))
-                    .sort((a, b) => a.timeMs - b.timeMs)
-                    : [];
+                const groupedFrames = new Map();
+
+                if (Array.isArray(saved.keyframes)) {
+                    saved.keyframes.forEach(frame => {
+                        if (!frame ||
+                            !Number.isFinite(Number(frame.timeMs))) return;
+
+                        const timeMs = Math.max(0, Number(frame.timeMs));
+                        if (!groupedFrames.has(timeMs)) {
+                            groupedFrames.set(timeMs, {});
+                        }
+
+                        const settings = groupedFrames.get(timeMs);
+
+                        if (frame.settings &&
+                            typeof frame.settings === "object") {
+                            Object.assign(settings, frame.settings);
+                        } else if (
+                            typeof frame.property === "string" &&
+                            frame.property !== "filter" &&
+                            Number.isFinite(Number(frame.value))
+                        ) {
+                            settings[frame.property] = Number(frame.value);
+                        }
+                    });
+                }
+
+                effectKeyframes = Array.from(
+                    groupedFrames.entries()
+                ).map(([timeMs, settings]) => ({
+                    timeMs,
+                    settings: {...effectDefaults, ...settings}
+                })).sort((a, b) => a.timeMs - b.timeMs);
             }
         } catch (_) {}
     }
@@ -1426,15 +1447,22 @@ function showToolNotice(tool) {
 }
 
 
+let topCutExportRunning = false;
+
 function openExportDialog() {
     if (!activeProject) {
         alert("Open a project before exporting.");
         return;
     }
     document.getElementById("export-dialog").classList.remove("hidden");
-    document.getElementById("export-status").textContent = "Ready to export.";
-    document.getElementById("export-progress-fill").style.width = "0%";
-    document.getElementById("export-progress-label").textContent = "0%";
+    document.getElementById("cancel-export-button").textContent =
+        topCutExportRunning ? "CANCEL EXPORT" : "CANCEL";
+    document.getElementById("export-status").textContent =
+        topCutExportRunning ? "Export is running." : "Ready to export.";
+    if (!topCutExportRunning) {
+        document.getElementById("export-progress-fill").style.width = "0%";
+        document.getElementById("export-progress-label").textContent = "0%";
+    }
     document.getElementById("export-format").onchange = () => {
         const audioOnly = document.getElementById("export-format").value === "m4a";
         document.getElementById("export-resolution").disabled = audioOnly;
@@ -1449,7 +1477,13 @@ function closeExportDialog() {
 }
 
 function cancelTopCutExport() {
-    if (window.TopCutAndroid) window.TopCutAndroid.cancelExport();
+    if (!topCutExportRunning) {
+        closeExportDialog();
+        return;
+    }
+    if (window.TopCutAndroid) {
+        window.TopCutAndroid.cancelExport();
+    }
 }
 
 function startTopCutExport() {
@@ -1510,6 +1544,7 @@ function startTopCutExport() {
     const started = window.TopCutAndroid.startExport(
         JSON.stringify(clips), JSON.stringify(config)
     );
+    topCutExportRunning = !!started;
     if (!started) {
         button.disabled = false;
         button.textContent = "START EXPORT";
@@ -1524,6 +1559,7 @@ window.onTopCutExportProgress = function(progress) {
 };
 
 window.onTopCutExportFinished = function(result) {
+    topCutExportRunning = false;
     const button = document.getElementById("start-export-button");
     button.disabled = false;
     button.textContent = "START EXPORT";
