@@ -23,6 +23,7 @@ import androidx.media3.transformer.Composition
 import android.provider.MediaStore
 import android.os.Environment
 import android.os.Build
+import android.os.StatFs
 import android.content.ContentValues
 import java.io.ByteArrayOutputStream
 import android.util.Base64
@@ -554,6 +555,7 @@ class MainActivity : ComponentActivity() {
         val safeName = baseName + extension
         val output = File(cacheDir, "topcut_export_" + System.currentTimeMillis() + ".mp4")
         val sequences = mutableListOf<EditedMediaItemSequence>()
+        var estimatedTimelineDurationUs = 0L
 
         try {
             val array = JSONArray(clipsJson)
@@ -573,6 +575,10 @@ class MainActivity : ComponentActivity() {
                 val sourceStartUs = clip.optLong("sourceStartUs", 0L).coerceAtLeast(0L)
                 val durationUs = clip.optLong("durationUs", 0L).coerceAtLeast(0L)
                 if (durationUs <= 0L) continue
+                estimatedTimelineDurationUs = maxOf(
+                    estimatedTimelineDurationUs,
+                    startUs + durationUs
+                )
 
                 val sequenceBuilder = EditedMediaItemSequence.Builder()
                 if (startUs > 0L) sequenceBuilder.addGap(startUs)
@@ -624,6 +630,37 @@ class MainActivity : ComponentActivity() {
                 if (audioOnly) "No audio-capable clips found. Add source video with audio or clips on AUDIO 1."
                 else "No video clips found on VIDEO 1 or VIDEO 2.")
             return false
+        }
+
+        if (!audioOnly && estimatedTimelineDurationUs > 0L) {
+            val reserveBytes = 128L * 1024L * 1024L
+            val estimatedOutputBytes = (
+                effectiveVideoBitrate.toDouble() *
+                estimatedTimelineDurationUs.toDouble() /
+                8_000_000.0 * 2.2
+            ).toLong().coerceAtLeast(0L)
+
+            val requiredFreeBytes = estimatedOutputBytes
+                .coerceAtMost(Long.MAX_VALUE - reserveBytes) + reserveBytes
+
+            val availableBytes = try {
+                StatFs(cacheDir.absolutePath).availableBytes
+            } catch (_: Exception) {
+                0L
+            }
+
+            if (availableBytes < requiredFreeBytes) {
+                output.delete()
+                val requiredMb = requiredFreeBytes / (1024L * 1024L)
+                val availableMb = availableBytes / (1024L * 1024L)
+                notifyExportFinished(
+                    false,
+                    "Not enough free storage. Estimated requirement: " +
+                    "${requiredMb} MB; available: ${availableMb} MB. " +
+                    "Free storage or choose a lower bitrate/resolution."
+                )
+                return false
+            }
         }
 
         return try {
@@ -1139,7 +1176,31 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            synchronized(thumbnailCache) {
+                thumbnailCache.evictAll()
+            }
+        }
+    }
+
     override fun onDestroy() {
+        exportProgressHandler.removeCallbacks(exportProgressRunnable)
+
+        try {
+            activeExportTransformer?.cancel()
+        } catch (_: Exception) {}
+
+        activeExportTransformer = null
+        activeExportOutput?.let {
+            try {
+                if (it.exists()) it.delete()
+            } catch (_: Exception) {}
+        }
+        activeExportOutput = null
+
         synchronized(thumbnailCache) {
             thumbnailCache.evictAll()
         }
@@ -1150,7 +1211,13 @@ class MainActivity : ComponentActivity() {
             webView.destroy()
         }
 
-        if (::player.isInitialized) player.release()
+        if (::player.isInitialized) {
+            try {
+                player.stop()
+                player.clearMediaItems()
+                player.release()
+            } catch (_: Exception) {}
+        }
         super.onDestroy()
     }
 }
