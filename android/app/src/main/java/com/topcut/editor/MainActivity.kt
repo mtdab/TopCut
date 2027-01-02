@@ -392,7 +392,8 @@ class MainActivity : ComponentActivity() {
         val w = (width * density).toInt()
         val h = (height * density).toInt()
 
-        if (w <= 0 || h <= 0) {
+        if (w <= 0 || h <= 0 ||
+            (timelinePreviewActive && previewGapEndMs != null)) {
             playerView.visibility = android.view.View.GONE
             return
         }
