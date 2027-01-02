@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,11 +84,23 @@ fun NativeEditorScreen(
     val durationUs = timeline.durationUs.coerceAtLeast(1L)
     val scale = zoom.coerceIn(12f, 180f)
     val timelineScroll = rememberScrollState()
+    var timelineViewportWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
     val selectedIsAudio = selectedClip?.optString("mimeType", "")?.startsWith("audio/") == true
     LaunchedEffect(previewPositionMs, playing) {
-        if (playing) timeline = TimelineEngine.seek(timeline, previewPositionMs.coerceAtLeast(0L) * 1000L)
+        if (playing) {
+            val positionUs = previewPositionMs.coerceAtLeast(0L) * 1000L
+            timeline = TimelineEngine.seek(timeline, positionUs)
+            // Keep the active time under the fixed playhead: the layer content
+            // scrolls left as playback advances instead of the playhead drifting.
+            val viewport = timelineViewportWidthPx
+            if (viewport > 0) {
+                val playheadPx = (previewPositionMs.coerceAtLeast(0L) / 1000f) * scale * density
+                val target = (playheadPx - viewport * 0.5f).roundToInt().coerceAtLeast(0)
+                timelineScroll.scrollTo(target)
+            }
+        }
     }
 
     fun persist(next: Project) {
@@ -241,7 +254,8 @@ fun NativeEditorScreen(
                     }
                     .drawWithContent {
                         drawContent()
-                        val x = size.width * 0.5f
+                        val labelWidth = 62.dp.toPx()
+                        val x = labelWidth + (size.width - labelWidth) * 0.5f
                         drawLine(
                             color = EditorMint.copy(alpha = 0.9f),
                             start = Offset(x, 0f),
@@ -259,6 +273,7 @@ fun NativeEditorScreen(
                         }
                         Row(
                             Modifier.weight(1f).fillMaxHeight().horizontalScroll(timelineScroll)
+                                .onSizeChanged { timelineViewportWidthPx = it.width }
                                 .background(Color(0xFF14161D)).padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -298,6 +313,8 @@ fun NativeEditorScreen(
                                     Text(clip.optString("name", "Clip"), Modifier.padding(horizontal = 6.dp), color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                            // Trailing room lets the final clips pass beneath the centered playhead.
+                            Spacer(Modifier.width(with(LocalDensity.current) { timelineViewportWidthPx.toDp() / 2 }))
                         }
                     }
                 }
