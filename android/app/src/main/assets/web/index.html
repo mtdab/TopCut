@@ -1223,6 +1223,9 @@ function closeEditor() {
     document.getElementById("home-view").classList.remove("hidden");
     refreshProjects();
     window.scrollTo(0, 0);
+    if (window.TopCutAndroid && window.TopCutAndroid.notifyEditorClosed) {
+        window.TopCutAndroid.notifyEditorClosed();
+    }
 }
 
 function renderEditorMedia() {
