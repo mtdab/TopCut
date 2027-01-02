@@ -1269,16 +1269,20 @@ class MainActivity : ComponentActivity() {
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         exportProgressHandler.removeCallbacks(previewCacheRunnable)
 
-        try {
-            activeExportTransformer?.cancel()
-        } catch (_: Exception) {}
-
-        activeExportTransformer = null
-        activeExportOutput?.let {
+        // Once rendering has completed, the background MediaStore copy owns
+        // the temporary output. Do not cancel or delete it during Activity teardown.
+        if (!exportSaving) {
             try {
-                if (it.exists()) it.delete()
+                activeExportTransformer?.cancel()
             } catch (_: Exception) {}
+
+            activeExportOutput?.let {
+                try {
+                    if (it.exists()) it.delete()
+                } catch (_: Exception) {}
+            }
         }
+        activeExportTransformer = null
         activeExportOutput = null
 
         synchronized(thumbnailCache) {
