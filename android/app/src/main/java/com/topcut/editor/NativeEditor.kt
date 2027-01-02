@@ -88,7 +88,7 @@ fun NativeEditorScreen(
     val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
     val selectedIsAudio = selectedClip?.optString("mimeType", "")?.startsWith("audio/") == true
-    LaunchedEffect(previewPositionMs, playing) {
+    LaunchedEffect(previewPositionMs, playing, scale, density, timelineViewportWidthPx) {
         if (playing) {
             val positionUs = previewPositionMs.coerceAtLeast(0L) * 1000L
             timeline = TimelineEngine.seek(timeline, positionUs)
@@ -96,8 +96,7 @@ fun NativeEditorScreen(
             // scrolls left as playback advances instead of the playhead drifting.
             val viewport = timelineViewportWidthPx
             if (viewport > 0) {
-                val playheadPx = (previewPositionMs.coerceAtLeast(0L) / 1000f) * scale * density
-                val target = (playheadPx - viewport * 0.5f).roundToInt().coerceAtLeast(0)
+                val target = TimelineMath.centeredScrollOffsetPx(previewPositionMs, scale * density, viewport)
                 timelineScroll.scrollTo(target)
             }
         }
