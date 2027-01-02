@@ -43,6 +43,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.topcut.editor.project.Project
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import androidx.media3.common.MediaItem
@@ -83,6 +88,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var projectRepository: ProjectRepository
     private lateinit var mediaRepository: MediaRepository
     private lateinit var effectRepository: EffectRepository
+
+    private var nativeProjects by mutableStateOf<List<Project>>(emptyList())
+    private var nativeMedia by mutableStateOf<List<ImportedMedia>>(emptyList())
+    private var nativeDestination by mutableStateOf(NativeDestination.HOME)
+    private var pendingEditorProject: Project? = null
+    private var webViewReady = false
 
     @Volatile private var previewDuration = 0L
     @Volatile private var previewPosition = 0L
@@ -230,6 +241,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (::mediaRepository.isInitialized) mediaRepository.save(mediaArray)
+        if (::projectRepository.isInitialized) refreshNativeState()
 
         if (::webView.isInitialized) {
             webView.post {
@@ -323,6 +335,12 @@ class MainActivity : ComponentActivity() {
             settings.setSupportMultipleWindows(false)
 
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    webViewReady = true
+                    flushPendingEditorProject()
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest
@@ -352,9 +370,98 @@ class MainActivity : ComponentActivity() {
             addView(playerView, FrameLayout.LayoutParams(1, 1))
         }
 
-        setContentView(root)
+        refreshNativeState()
+        setContent {
+            TopCutNativeApp(
+                projects = nativeProjects,
+                mediaItems = nativeMedia,
+                destination = nativeDestination,
+                editorView = root,
+                onNavigate = { page -> nativeDestination = page },
+                onCreateProject = { name ->
+                    try {
+                        val project = projectRepository.create(name)
+                        refreshNativeState()
+                        openNativeEditor(project)
+                    } catch (error: Exception) {
+                        android.widget.Toast.makeText(this, error.message ?: "Project creation failed", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
+                onOpenProject = { project -> openNativeEditor(project) },
+                onRenameProject = { project, name ->
+                    try {
+                        projectRepository.rename(project.id, name)
+                        refreshNativeState()
+                    } catch (error: Exception) {
+                        android.widget.Toast.makeText(this, error.message ?: "Rename failed", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onDuplicateProject = { project ->
+                    TopCutBridge().duplicateProject(project.id)
+                    refreshNativeState()
+                },
+                onDeleteProject = { project ->
+                    if (TopCutBridge().deleteProject(project.id)) refreshNativeState()
+                    else android.widget.Toast.makeText(this, "Could not delete project", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                onImportMedia = { mediaPicker.launch(arrayOf("image/*", "video/*", "audio/*")) },
+                onClearCache = { TopCutBridge().clearTemporaryCache() },
+                onCloseEditor = { closeNativeEditor() }
+            )
+        }
     }
 
+
+    private fun refreshNativeState() {
+        if (::projectRepository.isInitialized) nativeProjects = projectRepository.list()
+        if (::mediaRepository.isInitialized) {
+            val items = mediaRepository.load()
+            nativeMedia = (0 until items.length()).mapNotNull { index ->
+                val item = items.optJSONObject(index) ?: return@mapNotNull null
+                val uri = item.optString("uri", "")
+                if (uri.isBlank()) return@mapNotNull null
+                ImportedMedia(
+                    uri = uri,
+                    name = item.optString("name", "Untitled media"),
+                    mimeType = item.optString("mimeType", "application/octet-stream"),
+                    size = item.optLong("size", 0L).coerceAtLeast(0L),
+                    durationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L)
+                )
+            }
+        }
+    }
+
+    private fun openNativeEditor(project: Project) {
+        pendingEditorProject = project
+        nativeDestination = NativeDestination.EDITOR
+        flushPendingEditorProject()
+    }
+
+    private fun flushPendingEditorProject() {
+        val project = pendingEditorProject ?: return
+        if (!webViewReady || !::webView.isInitialized) return
+        pendingEditorProject = null
+        val json = project.toJson().toString()
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript("window.openEditor && window.openEditor($json);", null)
+            }
+        }
+    }
+
+    private fun closeNativeEditor() {
+        if (webViewReady && ::webView.isInitialized) {
+            webView.evaluateJavascript("window.closeEditor && window.closeEditor();", null)
+        } else {
+            onLegacyEditorClosed()
+        }
+    }
+
+    private fun onLegacyEditorClosed() {
+        pendingEditorProject = null
+        nativeDestination = NativeDestination.HOME
+        refreshNativeState()
+    }
 
     private fun buildVideoEffects(settings: JSONObject): List<Effect> {
         val brightness = (
@@ -1012,6 +1119,12 @@ class MainActivity : ComponentActivity() {
     }
 
     inner class TopCutBridge {
+        @JavascriptInterface
+        fun notifyEditorClosed() {
+            runOnUiThread { onLegacyEditorClosed() }
+        }
+
+
         @JavascriptInterface
         fun createProject(name: String): String {
             return try {
