@@ -5,7 +5,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
@@ -456,13 +456,14 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             try {
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setServerClientId(getString(R.string.topcut_web_client_id))
-                    .setAutoSelectEnabled(false)
-                    .build()
+                // This callback is invoked by an explicit "Sign in with Google" button.
+                // Use Google's dedicated button flow so users can choose an account even
+                // when Credential Manager's account bottom sheet has no eligible entries.
+                val signInOption = GetSignInWithGoogleOption.Builder(
+                    getString(R.string.topcut_web_client_id)
+                ).build()
                 val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
+                    .addCredentialOption(signInOption)
                     .build()
                 val credentialResult = CredentialManager.create(this@MainActivity)
                     .getCredential(this@MainActivity, request)
