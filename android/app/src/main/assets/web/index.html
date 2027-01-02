@@ -619,7 +619,7 @@ function selectEffectClip(clip) {
     if (window.TopCutAndroid && clip) {
         try {
             const saved = JSON.parse(
-                window.TopCutAndroid.loadClipEffect(clip.id)
+                window.TopCutAndroid.loadClipEffect(clip.projectId || activeProject.id, clip.id)
             );
 
             if (saved) {
@@ -710,7 +710,10 @@ function saveClipEffects() {
             .sort((a, b) => a.timeMs - b.timeMs)
     };
 
+    const projectId = selectedEffectClip.projectId || activeProject?.id;
+    if (!projectId) return;
     window.TopCutAndroid.saveClipEffect(
+        projectId,
         selectedEffectClip.id,
         JSON.stringify(payload)
     );
@@ -1077,6 +1080,11 @@ function openEditor(project) {
     }
 
     selectedTimelineClipId = null;
+    selectedEffectClip = null;
+    effectSettings = {...effectDefaults};
+    effectKeyframes = [];
+    activeEffectKeyframeTime = -1;
+    lastAppliedEffectPayload = "";
     timelinePlayheadUs = 0;
     document.getElementById("home-view").classList.add("hidden");
     document.getElementById("editor-view").classList.remove("hidden");
@@ -1094,6 +1102,11 @@ function openEditor(project) {
 
 function closeEditor() {
     activeProject = null;
+    selectedEffectClip = null;
+    effectSettings = {...effectDefaults};
+    effectKeyframes = [];
+    activeEffectKeyframeTime = -1;
+    lastAppliedEffectPayload = "";
     timelinePreviewLoaded = false;
     if (previewSyncTimer) clearInterval(previewSyncTimer);
     previewSyncTimer = null;
@@ -1182,7 +1195,8 @@ function selectTimelineClip(id) {
         if (media && (media.mimeType || "").startsWith("video/")) {
             selectEffectClip({
                 id: clip.id,
-                name: clip.name
+                name: clip.name,
+                projectId: activeProject.id
             });
         }
     }
@@ -1211,7 +1225,8 @@ function addMediaToTimeline(media) {
         track: track,
         startUs: lastEnd,
         sourceStartUs: 0,
-        durationUs: 5000000
+        durationUs: 5000000,
+        projectId: activeProject.id
     };
 
     timelineItems.push(clip);
@@ -1232,11 +1247,28 @@ function removeSelectedClip() {
         alert("Select a clip first.");
         return;
     }
+    const removedClip = timelineItems.find(
+        clip => clip.id === selectedTimelineClipId
+    );
+    if (removedClip && activeProject && window.TopCutAndroid &&
+        window.TopCutAndroid.deleteClipEffect) {
+        window.TopCutAndroid.deleteClipEffect(activeProject.id, removedClip.id);
+    }
     timelineItems = timelineItems.filter(
         clip => clip.id !== selectedTimelineClipId
     );
     timelinePreviewLoaded = false;
     selectedTimelineClipId = null;
+    if (selectedEffectClip && selectedEffectClip.id === removedClip?.id) {
+        selectedEffectClip = null;
+        effectSettings = {...effectDefaults};
+        effectKeyframes = [];
+        activeEffectKeyframeTime = -1;
+        lastAppliedEffectPayload = "";
+        renderEffectSliders();
+        renderEffectKeyframes();
+        applyEffectPreview();
+    }
     saveTimeline();
     renderTimeline();
 }
@@ -1270,9 +1302,23 @@ function splitSelectedClip() {
     };
 
     clip.durationUs = firstHalf;
+    if (activeProject && window.TopCutAndroid &&
+        window.TopCutAndroid.copyClipEffect) {
+        window.TopCutAndroid.copyClipEffect(
+            activeProject.id, clip.id, second.id
+        );
+    }
     timelineItems.push(second);
     timelinePreviewLoaded = false;
     selectedTimelineClipId = second.id;
+    const media = mediaItems.find(item => item.uri === second.uri);
+    if (media && (media.mimeType || "").startsWith("video/")) {
+        selectEffectClip({
+            id: second.id,
+            name: second.name,
+            projectId: activeProject.id
+        });
+    }
     saveTimeline();
     renderTimeline();
 }
@@ -1533,6 +1579,7 @@ function startTopCutExport() {
     const bitrate = Number(document.getElementById("export-bitrate").value) || 0;
     const config = {
         fileName: document.getElementById("export-name").value.trim() || "TopCut_Export",
+        projectId: activeProject.id,
         format, width, height, fps, bitrate
     };
     const button = document.getElementById("start-export-button");

@@ -468,12 +468,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildExportVideoEffects(
+        projectId: String,
         clipId: String,
         localTimeMs: Long,
         width: Int,
         height: Int
     ): List<androidx.media3.common.Effect> {
-        val saved = effectRepository.load(clipId)
+        val saved = effectRepository.load(projectId, clipId)
         val settings = saved?.settings
         val keyframes = saved?.keyframes
         val brightness = keyframes?.valueAt("brightness", localTimeMs, settings?.brightness ?: 0f)
@@ -548,6 +549,11 @@ class MainActivity : ComponentActivity() {
             return false
         }
         val audioOnly = format == "m4a"
+        val projectId = config.optString("projectId", "")
+        if (projectId.isBlank() || projectRepository.load(projectId) == null) {
+            notifyExportFinished(false, "The active project could not be found.")
+            return false
+        }
         val width = config.optInt("width", 1920).coerceIn(128, 7680)
         val height = config.optInt("height", 1080).coerceIn(128, 7680)
         val fps = config.optInt("fps", 30).coerceIn(1, 240)
@@ -613,7 +619,7 @@ class MainActivity : ComponentActivity() {
                 val sequenceBuilder = EditedMediaItemSequence.Builder()
                 if (startUs > 0L) sequenceBuilder.addGap(startUs)
                 val clipId = clip.optString("id", "")
-                val savedEffect = if (!audioOnly && isVideoSource) effectRepository.load(clipId) else null
+                val savedEffect = if (!audioOnly && isVideoSource) effectRepository.load(projectId, clipId) else null
                 val durationMs = durationUs / 1000L
                 val boundaries = mutableListOf(0L, durationMs)
                 if (savedEffect != null) {
@@ -637,7 +643,7 @@ class MainActivity : ComponentActivity() {
                         .build()
                     val sampleTimeMs = (segmentStartMs + segmentEndMs) / 2L
                     val videoEffects = if (!audioOnly && isVideoSource) {
-                        buildExportVideoEffects(clipId, sampleTimeMs, width, height)
+                        buildExportVideoEffects(projectId, clipId, sampleTimeMs, width, height)
                     } else emptyList()
                     val editedBuilder = EditedMediaItem.Builder(media)
                         .setRemoveVideo(audioOnly || track == "audio")
@@ -823,6 +829,20 @@ class MainActivity : ComponentActivity() {
         fun duplicateProject(id: String): String {
             return try {
                 val project = projectRepository.duplicate(id)
+                if (project != null) {
+                    val source = projectRepository.load(id)
+                    val idMap = source?.clips.orEmpty().zip(project.clips)
+                        .mapNotNull { (oldClip, newClip) ->
+                            val oldId = oldClip.optString("id", "")
+                            val newId = newClip.optString("id", "")
+                            if (oldId.isNotBlank() && newId.isNotBlank()) oldId to newId else null
+                        }.toMap()
+                    if (!effectRepository.copyProjectEffects(id, project.id, idMap)) {
+                        projectRepository.delete(project.id)
+                        return JSONObject().put("ok", false)
+                            .put("error", "Could not copy project effects").toString()
+                    }
+                }
                 JSONObject().put("ok", project != null)
                     .put("project", project?.toJson()).toString()
             } catch (e: Exception) {
@@ -834,7 +854,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun deleteProject(id: String): Boolean {
             return try {
-                projectRepository.delete(id)
+                val deleted = projectRepository.delete(id)
+                if (deleted) effectRepository.deleteProject(id)
+                deleted
             } catch (_: Exception) {
                 false
             }
@@ -1127,16 +1149,16 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun loadClipEffect(clipId: String): String {
+        fun loadClipEffect(projectId: String, clipId: String): String {
             return try {
-                effectRepository.load(clipId)?.toJson()?.toString() ?: "null"
+                effectRepository.load(projectId, clipId)?.toJson()?.toString() ?: "null"
             } catch (_: Exception) {
                 "null"
             }
         }
 
         @JavascriptInterface
-        fun saveClipEffect(clipId: String, payload: String): Boolean {
+        fun saveClipEffect(projectId: String, clipId: String, payload: String): Boolean {
             return try {
                 val json = JSONObject(payload)
                 val settings = EffectSettings.fromJson(
@@ -1147,23 +1169,31 @@ class MainActivity : ComponentActivity() {
                 )
 
                 effectRepository.save(
+                    projectId,
                     ClipEffect(
                         clipId = clipId,
                         settings = settings,
                         keyframes = keyframes
                     )
                 )
-                true
             } catch (_: Exception) {
                 false
             }
         }
 
         @JavascriptInterface
-        fun deleteClipEffect(clipId: String): Boolean {
+        fun copyClipEffect(projectId: String, sourceClipId: String, targetClipId: String): Boolean {
             return try {
-                effectRepository.delete(clipId)
-                true
+                effectRepository.copyClip(projectId, sourceClipId, targetClipId)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteClipEffect(projectId: String, clipId: String): Boolean {
+            return try {
+                effectRepository.delete(projectId, clipId)
             } catch (_: Exception) {
                 false
             }
@@ -1187,6 +1217,20 @@ class MainActivity : ComponentActivity() {
 
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::webView.isInitialized) {
+            webView.post {
+                if (!activityDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new Event('resize'));",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
     override fun onPause() {
         if (::player.isInitialized) player.pause()
         super.onPause()
@@ -1203,6 +1247,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        activityDestroyed = true
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         exportProgressHandler.removeCallbacks(previewCacheRunnable)
 
