@@ -61,6 +61,34 @@ class AccountRepository(context: Context) {
         return profile
     }
 
+    /** Creates or refreshes a workspace only for a Firebase-authenticated Google UID. */
+    @Synchronized
+    fun getOrCreateGoogleWorkspace(
+        firebaseUid: String,
+        displayName: String?,
+        email: String?
+    ): AccountProfile {
+        val accountId = AccountWorkspaceIds.googleWorkspaceId(firebaseUid)
+        val accounts = readAccounts().toMutableList()
+        val existing = accounts.firstOrNull { it.id == accountId }
+        if (existing != null && existing.provider != AccountProvider.GOOGLE) {
+            throw IllegalStateException("Account workspace identity conflict")
+        }
+        val profile = AccountProfile(
+            id = accountId,
+            provider = AccountProvider.GOOGLE,
+            displayName = displayName?.trim().orEmpty()
+                .ifBlank { "Google Account" }
+                .take(48),
+            email = email?.trim()?.takeIf { it.isNotBlank() }?.take(254)
+        )
+        val updated = accounts.filterNot { it.id == accountId } + profile
+        if (!writeAccountsAndActive(updated, accountId)) {
+            throw IllegalStateException("Could not save the Google account workspace")
+        }
+        return profile
+    }
+
     /**
      * Copies the pre-account app data into the original Guest workspace.
      * Source data is never deleted. Missing files/keys are copied so interrupted

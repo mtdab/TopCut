@@ -26,6 +26,28 @@ class AccountWorkspaceIdsTest {
     }
 
     @Test
+    fun googleWorkspaceIdsAreStableAndDoNotExposeRawUid() {
+        val first = AccountWorkspaceIds.googleWorkspaceId("firebase-user-123")
+        val second = AccountWorkspaceIds.googleWorkspaceId("firebase-user-123")
+        val other = AccountWorkspaceIds.googleWorkspaceId("firebase-user-456")
+        assertTrue(AccountWorkspaceIds.isValid(first))
+        assertTrue(first.startsWith("google_"))
+        assertTrue(first == second)
+        assertFalse(first == other)
+        assertFalse(first.contains("firebase-user-123"))
+    }
+
+    @Test
+    fun googleWorkspaceIdRejectsBlankUid() {
+        try {
+            AccountWorkspaceIds.googleWorkspaceId(" ")
+            throw AssertionError("Expected blank Firebase UID to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
+    @Test
     fun legacyGuestIdentityIsStable() {
         assertTrue(AccountProfile.legacyGuest().id == "guest_local")
         assertTrue(AccountProfile.legacyGuest().provider == AccountProvider.GUEST)

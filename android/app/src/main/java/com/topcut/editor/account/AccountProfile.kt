@@ -1,6 +1,7 @@
 package com.topcut.editor.account
 
 import java.util.UUID
+import java.security.MessageDigest
 
 enum class AccountProvider {
     GUEST,
@@ -51,4 +52,12 @@ object AccountWorkspaceIds {
     fun isValid(value: String): Boolean = validPattern.matches(value)
 
     fun newGuestId(): String = "guest_" + UUID.randomUUID().toString().replace("-", "")
+
+    fun googleWorkspaceId(firebaseUid: String): String {
+        require(firebaseUid.isNotBlank()) { "Firebase UID cannot be blank" }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(firebaseUid.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { byte -> "%02x".format(byte) }
+        return "google_$hex"
+    }
 }
