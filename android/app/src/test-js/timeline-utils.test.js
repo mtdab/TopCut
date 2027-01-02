@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const timeline = require("../../main/assets/web/timeline-utils.js");
+const timeline = require("../main/assets/web/timeline-utils.js");
 
 test("split uses the playhead's timeline position and advances source time", () => {
     const clip = {
