@@ -8,7 +8,7 @@ import org.junit.Test
 
 class TimelineMathTest {
     @Test
-    fun seekMapsTimelineGapsToNextClipWithoutLosingStartOffset() {
+    fun seekInsideGapRetainsTimelinePositionAndIdentifiesGapBounds() {
         val result = TimelineMath.seekTarget(
             clipStartsMs = listOf(0L, 2_000L, 5_500L),
             clipDurationsMs = listOf(1_000L, 1_500L, 2_000L),
@@ -17,7 +17,10 @@ class TimelineMathTest {
 
         assertEquals(1, result?.clipIndex)
         assertEquals(0L, result?.clipPositionMs)
-        assertEquals(2_000L, result?.timelinePositionMs)
+        assertEquals(1_500L, result?.timelinePositionMs)
+        assertTrue(result?.isGap == true)
+        assertEquals(1_000L, result?.gapStartMs)
+        assertEquals(2_000L, result?.gapEndMs)
     }
 
     @Test
@@ -31,6 +34,22 @@ class TimelineMathTest {
         assertEquals(1, result?.clipIndex)
         assertEquals(750L, result?.clipPositionMs)
         assertEquals(2_750L, result?.timelinePositionMs)
+        assertFalse(result?.isGap == true)
+    }
+
+    @Test
+    fun seekBeforeFirstClipReturnsInitialGap() {
+        val result = TimelineMath.seekTarget(
+            listOf(500L),
+            listOf(2_000L),
+            100L
+        )
+
+        assertEquals(0, result?.clipIndex)
+        assertTrue(result?.isGap == true)
+        assertEquals(100L, result?.timelinePositionMs)
+        assertEquals(0L, result?.gapStartMs)
+        assertEquals(500L, result?.gapEndMs)
     }
 
     @Test
