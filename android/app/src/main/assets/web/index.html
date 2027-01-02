@@ -140,12 +140,61 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
 .export-progress{height:8px;background:#101010;border:1px solid #444;border-radius:99px;overflow:hidden;margin-top:16px}
 #export-progress-fill{height:100%;width:0;background:var(--lime);transition:width .2s}
 .export-card select:disabled,.export-actions button:disabled{opacity:.45}
+
+/* M10.1-M11.5 integrated visual refresh */
+#home-view{background:linear-gradient(155deg,#edf5ff 0%,#f8fbff 48%,#eef3ff 100%);color:#15233b;min-height:100vh}
+#home-view .brand{color:#15233b}
+#home-view .brand span{color:#2563eb}
+#home-view .hero h1 span{color:#2563eb}
+#home-view .hero p,#home-view .section-heading span{color:#63718a}
+#home-view .version{background:#e0eaff;color:#2856a6}
+#home-view .primary{background:linear-gradient(135deg,#3169e8,#214fc3);color:#fff;box-shadow:0 9px 22px #275ed522}
+#home-view .secondary{background:#fff;color:#15233b;border:1px solid #d8e3f6;box-shadow:0 7px 20px #1b3f7110}
+#home-view .empty{background:#fff;border-color:#cbd8ed;color:#15233b}
+#home-view .empty p,#home-view .project-card p{color:#697894}
+#home-view .project-card{background:#fff;border-color:#dce6f5;color:#15233b;box-shadow:0 5px 16px #24436d0c}
+#home-view .media-item{background:#fff;color:#15233b;border-color:#dce6f5}
+#home-view .media-type{color:#697894}
+#home-view .media-icon{background:#e6efff;color:#245bd3}
+#home-view .project-tools input,#home-view .project-tools select{background:#fff;color:#15233b;border-color:#d5e0f0}
+#home-view .project-card-actions button{background:#f1f5fc;color:#243957;border-color:#d5e0f0}
+#home-view .project-card-actions button.danger{color:#a83232;border-color:#efc7c7}
+#home-view .footer{color:#6d7d98}
+#editor-view{--lime:#39d6df}
+#editor-view .export-button,#editor-view .primary-control,#editor-view .preview-play{background:#39d6df;border-color:#39d6df;color:#082b31}
+#editor-view .clip.selected{outline-color:#39d6df}
+#editor-view input[type=range]{accent-color:#39d6df}
+#home-view .settings-shortcut{background:#fff;border:1px solid #d7e2f2;color:#26446d;border-radius:9px;padding:9px 12px;font-size:11px;font-weight:900}
+#settings-view{background:#f6f8fc;color:#17243a;min-height:100vh}
+.settings-card{background:#fff;border:1px solid #e0e7f1;border-radius:13px;padding:16px;margin:14px 0}
+.settings-card h2{font-size:14px;margin:0 0 8px;color:#17243a}
+.settings-card p{font-size:11px;line-height:1.6;color:#607089;margin:5px 0}
+.settings-status{display:inline-block;background:#fff2d7;color:#815515;border-radius:6px;padding:6px 8px;font-size:10px;font-weight:900;margin-top:7px}
+.settings-action{background:#edf3ff;color:#214e9d;border:1px solid #d6e3f7;border-radius:8px;padding:10px 12px;font-size:11px;font-weight:900;margin-top:10px}
+.settings-action:disabled{opacity:.45}
+.layer-panel{margin-top:18px;padding:16px;background:#1b1b1b;border:1px solid #383838;border-radius:13px}
+.layer-panel h3{font-size:14px;margin:0 0 5px}
+.layer-panel p{font-size:10px;color:#9aa4b5;line-height:1.5;margin:6px 0 12px}
+.layer-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.layer-field{display:flex;flex-direction:column;gap:5px;color:#c8d0db;font-size:10px}
+.layer-field input,.layer-field select,.layer-field textarea{width:100%;min-width:0;background:#111;color:#f4f7fb;border:1px solid #424b59;border-radius:7px;padding:9px;font:inherit}
+.layer-field input[type=range]{padding:0;accent-color:#39d6df}
+.layer-wide{grid-column:1/-1}
+.layer-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.layer-actions button{background:#29333e;color:#e5f2f4;border:1px solid #4b5a65;border-radius:7px;padding:9px 10px;font-size:10px}
+.layer-actions .layer-primary{background:#39d6df;color:#082b31;border-color:#39d6df}
+.layer-readout{font-size:10px;color:#80e8ec;margin-top:6px}
+#layer-keyframes{display:flex;gap:6px;overflow-x:auto;padding:8px 0}
+.layer-keyframe{background:#202a34;border:1px solid #4b5a65;border-radius:6px;padding:7px 9px;font-size:9px;white-space:nowrap}
+.layer-keyframe.active{border-color:#39d6df;color:#39d6df}
+@media(max-width:380px){.layer-grid{grid-template-columns:1fr 1fr}}
+
 </style>
 
 </head>
 <body>
 <main class="app" id="home-view">
-<header class="topbar"><div class="brand">TOPCUT<span>.</span></div><div class="version">V 0.1.0</div></header>
+<header class="topbar"><div class="brand">TOPCUT<span>.</span></div><div style="display:flex;align-items:center;gap:8px"><div class="version">V 0.2.0</div><button class="settings-shortcut" onclick="openSettings()">SETTINGS ⚙</button></div></header>
 <section class="hero"><h1>MAKE<br>SOMETHING<br><span>GREAT.</span></h1><p>Your creative workspace. Everything starts here.</p></section>
 <section class="actions">
 <button class="action primary" onclick="newProject()"><div class="symbol">＋</div><div><div class="action-title">New Project</div><div class="action-subtitle">Start editing</div></div></button>
@@ -168,6 +217,27 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
 <div id="media-list" class="empty"><div class="empty-icon">▧</div><h3>No media imported</h3><p>Import photos, videos or audio to start your project.</p></div>
 </section>
 <footer class="footer">EDIT WITHOUT LIMITS.</footer>
+</main>
+
+<main class="app hidden" id="settings-view">
+<header class="topbar"><button class="back-button" onclick="closeSettings()">← HOME</button><div class="brand">SETTINGS<span>.</span></div><div class="version">TOPCUT 0.2.0</div></header>
+<div class="settings-card">
+<h2>Account & Workspace</h2>
+<p>TopCut currently stores projects and imported media locally on this device. Guest workspace is available without payment or cloud dependency.</p>
+<div class="settings-status">LOCAL WORKSPACE · ACTIVE</div>
+<p>Google sign-in is not enabled yet. It requires a configured OAuth Web Client ID and Android app configuration; no fake sign-in button is provided.</p>
+<button class="settings-action" disabled>GOOGLE SIGN-IN · CONFIGURATION REQUIRED</button>
+</div>
+<div class="settings-card">
+<h2>Preferences</h2>
+<p>Project files are preserved when returning to Home. Clearing temporary cache only removes thumbnails and completed temporary export files, not projects or source media.</p>
+<button class="settings-action" onclick="clearTemporaryWorkspace()">CLEAR TEMPORARY CACHE</button>
+</div>
+<div class="settings-card">
+<h2>Editor capabilities</h2>
+<p>Video transforms, parenting metadata, transform keyframes and preview masks are available. 3D tilt and masks are preview-only in this package; text layers are timeline metadata and are not composited into final video yet.</p>
+<p>Multi-track video/audio export uses the existing Media3 composition engine. Live preview remains focused on VIDEO 1 until a dedicated compositor is integrated.</p>
+</div>
 </main>
 
 <main class="app hidden" id="editor-view">
@@ -285,6 +355,36 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
 </div>
 <div id="effect-keyframe-list"></div>
 <p class="editor-note" id="effect-status">Select a clip to configure its effects.</p>
+</div>
+
+<div class="layer-panel" id="layer-panel">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+<h3>Layer Transform & Animation</h3><span style="font-size:9px;color:#8fa4b5">SELECTED LAYER</span>
+</div>
+<p>Move, scale and rotate a selected clip. Keyframes and parent relationships are stored with the project. 3D tilt and masks affect preview only.</p>
+<div id="layer-empty" class="editor-note">Select a timeline clip to edit its layer properties.</div>
+<div id="layer-editor" class="hidden">
+<div class="layer-grid" id="layer-transform-controls"></div>
+<div class="layer-grid" style="margin-top:10px">
+<label class="layer-field layer-wide">Parent layer
+<select id="layer-parent"><option value="">No parent</option></select></label>
+<label class="layer-field">Mask
+<select id="layer-mask"><option value="none">None</option><option value="rectangle">Rectangle</option><option value="rounded">Rounded</option><option value="ellipse">Ellipse</option></select></label>
+<label class="layer-field">Keyframe easing
+<select id="layer-easing"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option><option value="hold">Hold</option></select></label>
+<label class="layer-field layer-wide">Text content (TEXT layers)
+<textarea id="layer-text" rows="2" placeholder="Text overlay content"></textarea></label>
+<label class="layer-field layer-wide" style="display:flex;flex-direction:row;align-items:center;gap:8px"><input id="layer-muted" type="checkbox" style="width:auto"> Mute source audio for this clip</label>
+</div>
+<div class="layer-actions">
+<button class="layer-primary" onclick="addLayerKeyframe()">◇ ADD TRANSFORM KEYFRAME</button>
+<button onclick="jumpLayerKeyframe(-1)">◀ PREVIOUS</button>
+<button onclick="jumpLayerKeyframe(1)">NEXT ▶</button>
+<button onclick="deleteLayerKeyframe()">DELETE FRAME</button>
+</div>
+<div id="layer-keyframes"></div>
+<div class="layer-readout" id="layer-status">Transform ready.</div>
+</div>
 </div>
 
 </main>
@@ -520,6 +620,7 @@ function syncPreviewInfo() {
 
     if (timelinePreviewLoaded) {
         timelinePlayheadUs = position * 1000;
+        applyLayerPreviewAtPlayhead();
         const timelineDuration = timelineDurationUs();
         const timelineSeek = document.getElementById("timeline-seek");
 
@@ -1097,6 +1198,10 @@ function openEditor(project) {
         (project.frameRate || 30) + " FPS";
     renderTimeline();
     renderEditorMedia();
+    activeLayerKeyframeTime = -1;
+    renderLayerInspector();
+    if (previewSyncTimer) clearInterval(previewSyncTimer);
+    previewSyncTimer = setInterval(syncPreviewInfo, 250);
     window.scrollTo(0, 0);
     setTimeout(updatePreviewBounds, 100);
 }
@@ -1147,6 +1252,7 @@ function renderEditorMedia() {
 let selectedTimelineClipId = null;
 let timelinePlayheadUs = 0;
 let draggedTimelineClipId = null;
+let activeLayerKeyframeTime = -1;
 
 const TRACK_ORDER = ["video", "video2", "audio", "text"];
 const TRACK_LABELS = {
@@ -1191,16 +1297,18 @@ function saveTimeline() {
 function selectTimelineClip(id) {
     selectedTimelineClipId = id;
     const clip = timelineItems.find(item => item.id === id);
-    if (clip) {
-        const media = mediaItems.find(item => item.uri === clip.uri);
-        if (media && (media.mimeType || "").startsWith("video/")) {
-            selectEffectClip({
-                id: clip.id,
-                name: clip.name,
-                projectId: activeProject.id
-            });
-        }
+    if (clip && (clip.mimeType || "").startsWith("video/")) {
+        selectEffectClip({ id: clip.id, name: clip.name, projectId: activeProject.id });
+    } else {
+        selectedEffectClip = null;
+        effectSettings = {...effectDefaults};
+        effectKeyframes = [];
+        activeEffectKeyframeTime = -1;
+        lastAppliedEffectPayload = "";
+        renderEffectSliders();
+        renderEffectKeyframes();
     }
+    renderLayerInspector();
     renderTimeline();
 }
 
@@ -1238,7 +1346,12 @@ function addMediaToTimeline(media) {
         sourceStartUs: 0,
         sourceDurationUs: sourceDurationMs > 0 ? Math.round(sourceDurationMs * 1000) : 0,
         durationUs: durationUs,
-        projectId: activeProject.id
+        projectId: activeProject.id,
+        transform: {...window.TopCutTimeline.TRANSFORM_DEFAULTS},
+        transformKeyframes: [],
+        parentId: null,
+        mask: {type:"none", feather:0, x:0, y:0, width:1, height:1},
+        audioSettings: {volume:1, muted:false, fadeInMs:0, fadeOutMs:0}
     };
 
     timelineItems.push(clip);
@@ -1326,6 +1439,7 @@ function splitSelectedClip() {
         }
     }
 
+    clip.transformKeyframes = split.firstTransformKeyframes || clip.transformKeyframes || [];
     timelineItems.push(second);
     timelinePreviewLoaded = false;
     selectedTimelineClipId = second.id;
@@ -1411,17 +1525,21 @@ function seekTimeline(value) {
                 );
             }
             if (timelinePreviewLoaded) {
+                if (previewSyncTimer) clearInterval(previewSyncTimer);
+                previewSyncTimer = setInterval(syncPreviewInfo, 250);
                 document.getElementById("preview-placeholder").classList.add("hidden");
                 window.TopCutAndroid.seekTimelinePreview(
                     Math.floor(timelinePlayheadUs / 1000)
                 );
                 updatePreviewBounds();
+                applyLayerPreviewAtPlayhead();
             }
         }
     }
 
     document.getElementById("timeline-playhead-time").textContent =
         timelineTime(timelinePlayheadUs, true);
+    applyLayerPreviewAtPlayhead();
 }
 
 function renderTimeline() {
@@ -1529,6 +1647,7 @@ function renderTimeline() {
         : 0;
     document.getElementById("timeline-playhead-time").textContent =
         timelineTime(timelinePlayheadUs, true);
+    renderLayerInspector();
 }
 
 function openFirstProjectHint() {
@@ -1536,9 +1655,216 @@ function openFirstProjectHint() {
 }
 
 function showToolNotice(tool) {
-    alert(tool + " tools will be connected in the upcoming editing milestone.");
+    if (tool === "Cut") {
+        splitSelectedClip();
+    } else if (tool === "Text") {
+        addTextLayer();
+    } else if (tool === "Effects") {
+        document.getElementById("effects-panel")?.scrollIntoView({behavior:"smooth", block:"center"});
+    } else {
+        alert(tool + " is not available in this build.");
+    }
 }
 
+
+
+function openSettings() {
+    document.getElementById("home-view").classList.add("hidden");
+    document.getElementById("settings-view").classList.remove("hidden");
+    window.scrollTo(0, 0);
+}
+function closeSettings() {
+    document.getElementById("settings-view").classList.add("hidden");
+    document.getElementById("home-view").classList.remove("hidden");
+    window.scrollTo(0, 0);
+}
+function clearTemporaryWorkspace() {
+    if (!confirm("Clear temporary thumbnails and completed export cache? Your projects and source media will remain.")) return;
+    const ok = window.TopCutAndroid && window.TopCutAndroid.clearTemporaryCache();
+    alert(ok ? "Temporary cache cleared. Projects and imported source media were kept." : "Could not clear temporary cache.");
+}
+function addTextLayer() {
+    if (!activeProject) { alert("Open a project first."); return; }
+    const value = prompt("Text layer content:", "Your text");
+    if (value === null || !value.trim()) return;
+    const lastEnd = timelineItems.filter(item => item.track === "text")
+        .reduce((end,item)=>Math.max(end,(Number(item.startUs)||0)+(Number(item.durationUs)||0)),0);
+    const clip = {
+        id:"text-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),
+        name:value.trim().slice(0,48), text:value.trim(), uri:"", mimeType:"text/plain",
+        track:"text", startUs:lastEnd, sourceStartUs:0, sourceDurationUs:0,
+        durationUs:3000000, projectId:activeProject.id,
+        transform:{...window.TopCutTimeline.TRANSFORM_DEFAULTS}, transformKeyframes:[],
+        parentId:null, mask:{type:"none",feather:0,x:0,y:0,width:1,height:1},
+        audioSettings:{volume:1,muted:true,fadeInMs:0,fadeOutMs:0}
+    };
+    timelineItems.push(clip);
+    selectedTimelineClipId=clip.id;
+    timelinePreviewLoaded=false;
+    saveTimeline();
+    renderTimeline();
+}
+function currentSelectedLayer() {
+    return timelineItems.find(item => item.id === selectedTimelineClipId) || null;
+}
+function renderLayerInspector() {
+    const empty=document.getElementById("layer-empty");
+    const editor=document.getElementById("layer-editor");
+    const container=document.getElementById("layer-transform-controls");
+    if(!empty||!editor||!container) return;
+    const clip=currentSelectedLayer();
+    empty.classList.toggle("hidden",!!clip);
+    editor.classList.toggle("hidden",!clip);
+    if(!clip){container.innerHTML="";return;}
+    clip.transform=window.TopCutTimeline.normalizeTransform(clip.transform);
+    container.innerHTML="";
+    const controls=[
+        ["x","X position",-10000,10000,1],["y","Y position",-10000,10000,1],
+        ["scaleX","Scale X",0.01,10,0.01],["scaleY","Scale Y",0.01,10,0.01],
+        ["rotation","Rotation",-3600,3600,1],["rotationX","3D tilt X",-80,80,1],
+        ["rotationY","3D tilt Y",-80,80,1],["opacity","Opacity",0,1,0.01]
+    ];
+    controls.forEach(([key,label,min,max,step])=>{
+        const wrapper=document.createElement("label"); wrapper.className="layer-field";
+        const title=document.createElement("span"); title.textContent=label;
+        const input=document.createElement("input"); input.type="range";
+        input.min=min;input.max=max;input.step=step;input.value=clip.transform[key];
+        const value=document.createElement("span"); value.className="layer-readout";value.textContent=String(clip.transform[key]);
+        input.oninput=()=>{
+            clip.transform[key]=Number(input.value);
+            value.textContent=input.value;
+            saveTimeline();
+            applyLayerPreviewAtPlayhead();
+        };
+        wrapper.append(title,input,value);container.appendChild(wrapper);
+    });
+    const parent=document.getElementById("layer-parent");
+    parent.innerHTML='<option value="">No parent</option>';
+    timelineItems.filter(item=>item.id!==clip.id).forEach(item=>{
+        const option=document.createElement("option");option.value=item.id;
+        option.textContent=item.name||item.id;parent.appendChild(option);
+    });
+    parent.value=typeof clip.parentId==="string"?clip.parentId:"";
+    parent.onchange=()=>{
+        const previous=clip.parentId||"";
+        clip.parentId=parent.value||null;
+        if(!window.TopCutTimeline.hasValidParentGraph(timelineItems)){
+            clip.parentId=previous;parent.value=previous;alert("Parent tidak valid: relasi tidak boleh membentuk siklus.");return;
+        }
+        saveTimeline();applyLayerPreviewAtPlayhead();
+    };
+    const mask=document.getElementById("layer-mask");
+    mask.value=clip.mask?.type||"none";
+    mask.onchange=()=>{
+        clip.mask={...(clip.mask||{}),type:mask.value};
+        saveTimeline();applyLayerPreviewAtPlayhead();
+    };
+    const muted=document.getElementById("layer-muted");
+    muted.checked=!!clip.audioSettings?.muted;
+    muted.onchange=()=>{
+        clip.audioSettings={...(clip.audioSettings||{}),muted:muted.checked};
+        saveTimeline();
+    };
+    const textInput=document.getElementById("layer-text");
+    textInput.value=clip.track==="text"?(clip.text||""):"";
+    textInput.disabled=clip.track!=="text";
+    textInput.onchange=()=>{
+        if(clip.track!=="text")return;
+        if(!textInput.value.trim()){textInput.value=clip.text||"";return;}
+        clip.text=textInput.value;clip.name=clip.text.trim().slice(0,48)||"Text Layer";
+        saveTimeline();renderTimeline();
+    };
+    renderLayerKeyframes();
+}
+function addLayerKeyframe() {
+    const clip=currentSelectedLayer();if(!clip)return;
+    const offsetUs=timelinePlayheadUs-(Number(clip.startUs)||0);
+    if(offsetUs<0){alert("Playhead is before the selected layer.");return;}
+    const localMs=Math.floor(offsetUs/1000);
+    const durationMs=Math.floor((Number(clip.durationUs)||0)/1000);
+    if(localMs>durationMs){alert("Playhead is outside the selected layer.");return;}
+    clip.transformKeyframes=Array.isArray(clip.transformKeyframes)?clip.transformKeyframes:[];
+    const easing=document.getElementById("layer-easing").value;
+    const frame={timeMs:localMs,easing,transform:{...window.TopCutTimeline.normalizeTransform(clip.transform)}};
+    const index=clip.transformKeyframes.findIndex(item=>Number(item.timeMs)===localMs);
+    if(index>=0)clip.transformKeyframes[index]=frame;else clip.transformKeyframes.push(frame);
+    clip.transformKeyframes.sort((a,b)=>a.timeMs-b.timeMs);
+    activeLayerKeyframeTime=localMs;saveTimeline();renderLayerKeyframes();
+    document.getElementById("layer-status").textContent="Transform keyframe saved at "+formatPreviewTime(localMs)+".";
+}
+function renderLayerKeyframes() {
+    const target=document.getElementById("layer-keyframes");if(!target)return;
+    target.innerHTML="";
+    const clip=currentSelectedLayer();if(!clip)return;
+    (clip.transformKeyframes||[]).slice().sort((a,b)=>a.timeMs-b.timeMs).forEach(frame=>{
+        const button=document.createElement("button");button.className="layer-keyframe"+(frame.timeMs===activeLayerKeyframeTime?" active":"");
+        button.textContent=formatPreviewTime(frame.timeMs)+" · "+(frame.easing||"linear");
+        button.onclick=()=>{
+            activeLayerKeyframeTime=frame.timeMs;
+            timelinePlayheadUs=(Number(clip.startUs)||0)+frame.timeMs*1000;
+            document.getElementById("timeline-seek").value=timelineDurationUs()>0?Math.round(timelinePlayheadUs/timelineDurationUs()*1000):0;
+            document.getElementById("timeline-playhead-time").textContent=timelineTime(timelinePlayheadUs,true);
+            clip.transform={...window.TopCutTimeline.normalizeTransform(frame.transform)};
+            renderLayerInspector();applyLayerPreviewAtPlayhead();
+        };
+        target.appendChild(button);
+    });
+}
+function jumpLayerKeyframe(direction) {
+    const clip=currentSelectedLayer();if(!clip)return;
+    const frames=(clip.transformKeyframes||[]).slice().sort((a,b)=>a.timeMs-b.timeMs);
+    if(!frames.length)return;
+    const current=Math.max(0,Math.floor((timelinePlayheadUs-(Number(clip.startUs)||0))/1000));
+    const target=direction<0?([...frames].reverse().find(f=>f.timeMs<current)||frames[0]):(frames.find(f=>f.timeMs>current)||frames[frames.length-1]);
+    activeLayerKeyframeTime=target.timeMs;
+    timelinePlayheadUs=(Number(clip.startUs)||0)+target.timeMs*1000;
+    clip.transform={...window.TopCutTimeline.normalizeTransform(target.transform)};
+    renderLayerInspector();applyLayerPreviewAtPlayhead();
+    document.getElementById("timeline-seek").value=timelineDurationUs()>0?Math.round(timelinePlayheadUs/timelineDurationUs()*1000):0;
+}
+function deleteLayerKeyframe() {
+    const clip=currentSelectedLayer();if(!clip)return;
+    const frames=clip.transformKeyframes||[];
+    const index=frames.findIndex(f=>f.timeMs===activeLayerKeyframeTime);
+    if(index<0){alert("Pilih keyframe terlebih dahulu.");return;}
+    frames.splice(index,1);activeLayerKeyframeTime=-1;
+    saveTimeline();renderLayerKeyframes();
+}
+function resolveComposedTransform(clip,timelinePositionUs,visited) {
+    if(!clip||visited.has(clip.id))return window.TopCutTimeline.normalizeTransform({});
+    visited.add(clip.id);
+    const localTimeMs=Math.max(0,Math.floor((timelinePositionUs-(Number(clip.startUs)||0))/1000));
+    const local=window.TopCutTimeline.interpolateTransformKeyframes(
+        clip.transformKeyframes,localTimeMs,clip.transform
+    );
+    const parent=timelineItems.find(item=>item.id===clip.parentId);
+    if(!parent)return local;
+    const outer=resolveComposedTransform(parent,timelinePositionUs,visited);
+    return window.TopCutTimeline.normalizeTransform({
+        x:outer.x+local.x,y:outer.y+local.y,
+        scaleX:outer.scaleX*local.scaleX,scaleY:outer.scaleY*local.scaleY,
+        rotation:outer.rotation+local.rotation,
+        rotationX:outer.rotationX+local.rotationX,rotationY:outer.rotationY+local.rotationY,
+        opacity:outer.opacity*local.opacity,
+        anchorX:local.anchorX,anchorY:local.anchorY
+    });
+}
+function applyLayerPreviewAtPlayhead() {
+    if(!window.TopCutAndroid||!timelinePreviewLoaded)return;
+    const positionMs=Math.floor(timelinePlayheadUs/1000);
+    const clip=timelineItems.filter(item=>item.track==="video"&&(item.mimeType||"").startsWith("video/"))
+        .find(item=>positionMs>=Math.floor((Number(item.startUs)||0)/1000)&&positionMs<Math.floor(((Number(item.startUs)||0)+(Number(item.durationUs)||0))/1000));
+    if(!clip){
+        window.TopCutAndroid.setPreviewTransform(0,0,1,1,0,0,0,1);
+        window.TopCutAndroid.setPreviewMask("none");return;
+    }
+    const transform=resolveComposedTransform(clip,timelinePlayheadUs,new Set());
+    window.TopCutAndroid.setPreviewTransform(
+        transform.x,transform.y,transform.scaleX,transform.scaleY,
+        transform.rotation,transform.rotationX,transform.rotationY,transform.opacity
+    );
+    window.TopCutAndroid.setPreviewMask(clip.mask?.type||"none");
+}
 
 let topCutExportRunning = false;
 let topCutExportSaving = false;
