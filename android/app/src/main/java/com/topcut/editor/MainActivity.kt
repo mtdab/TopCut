@@ -534,35 +534,59 @@ class MainActivity : ComponentActivity() {
                     }
             } catch (error: GetCredentialCancellationException) {
                 googleSignInInProgress = false
-                // Do not label every Credential Manager cancellation as a user action.
-                // Keep the concrete exception in Logcat so OAuth/provider failures can
-                // be distinguished from an intentional dismissal during device testing.
-                android.util.Log.e(
-                    "TopCutGoogleAuth",
-                    "Credential Manager ended the Google sign-in flow: ${error.javaClass.name}; message=${error.message}",
-                    error
-                )
-                val detail = error.localizedMessage?.takeIf { it.isNotBlank() }
-                val message = if (detail == null) {
-                    "Google menghentikan proses login sebelum token diterima. Coba lagi; detail teknis tersimpan di log."
-                } else {
-                    "Proses login Google dihentikan: $detail"
-                }
-                android.widget.Toast.makeText(
-                    this@MainActivity,
-                    message,
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                showGoogleSignInDiagnostic(error, "Credential Manager")
             } catch (error: Exception) {
                 googleSignInInProgress = false
-                android.util.Log.e("TopCutGoogleAuth", "Google sign-in failed before Firebase completion", error)
-                android.widget.Toast.makeText(
-                    this@MainActivity,
-                    "Google Sign-In gagal: ${error.javaClass.simpleName}: ${error.localizedMessage ?: "tidak ada detail"}",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                showGoogleSignInDiagnostic(error, "Google Sign-In")
             }
         }
+    }
+
+    private fun showGoogleSignInDiagnostic(error: Throwable, stage: String) {
+        // Keep diagnostics useful on devices where third-party app Logcat access is restricted.
+        // Never include credential payloads or Google/Firebase ID tokens in this report.
+        android.util.Log.e("TopCutGoogleAuth", "$stage failed: ${error.javaClass.name}", error)
+
+        val causes = generateSequence(error as Throwable?) { it.cause }
+            .take(5)
+            .mapIndexed { index, cause ->
+                val message = cause.message?.takeIf { it.isNotBlank() } ?: "(tanpa pesan)"
+                "${index + 1}. ${cause.javaClass.name}: $message"
+            }
+            .joinToString("\n")
+
+        val stack = error.stackTrace
+            .take(6)
+            .joinToString("\n") { "at $it" }
+
+        val diagnostic = """
+            Tahap: $stage
+            Exception: ${error.javaClass.name}
+
+            Rantai error:
+            $causes
+
+            Lokasi kode:
+            $stack
+        """.trimIndent().take(2400)
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Diagnostik Google Sign-In")
+            .setMessage(diagnostic)
+            .setPositiveButton("Tutup", null)
+            .setNeutralButton("Salin detail") { _, _ ->
+                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("TopCut Google Sign-In diagnostic", diagnostic)
+                )
+                android.widget.Toast.makeText(
+                    this,
+                    "Detail diagnostik disalin.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            .show()
     }
 
     private fun bindRepositoriesForAccount(account: AccountProfile) {
