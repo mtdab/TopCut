@@ -48,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.topcut.editor.project.Project
+import com.topcut.editor.account.AccountProfile
+import com.topcut.editor.account.AccountRepository
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import androidx.media3.common.MediaItem
@@ -88,9 +90,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var projectRepository: ProjectRepository
     private lateinit var mediaRepository: MediaRepository
     private lateinit var effectRepository: EffectRepository
+    private lateinit var accountRepository: AccountRepository
 
     private var nativeProjects by mutableStateOf<List<Project>>(emptyList())
     private var nativeMedia by mutableStateOf<List<ImportedMedia>>(emptyList())
+    private var nativeAccount by mutableStateOf(AccountProfile.legacyGuest())
+    private var nativeAccounts by mutableStateOf<List<AccountProfile>>(listOf(AccountProfile.legacyGuest()))
     private var nativeDestination by mutableStateOf(NativeDestination.HOME)
     private var pendingEditorProject: Project? = null
     private var webViewReady = false
@@ -258,9 +263,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        projectRepository = ProjectRepository(this)
-        mediaRepository = MediaRepository(this)
-        effectRepository = EffectRepository(this)
+        accountRepository = AccountRepository(this)
+        accountRepository.migrateLegacyGuestData()
+        nativeAccounts = accountRepository.listAccounts()
+        nativeAccount = accountRepository.activeAccount()
+        bindRepositoriesForAccount(nativeAccount)
 
         player = ExoPlayer.Builder(this).build()
         player.setVideoEffects(emptyList())
@@ -375,6 +382,8 @@ class MainActivity : ComponentActivity() {
             TopCutNativeApp(
                 projects = nativeProjects,
                 mediaItems = nativeMedia,
+                currentAccount = nativeAccount,
+                accounts = nativeAccounts,
                 destination = nativeDestination,
                 editorView = root,
                 onNavigate = { page -> nativeDestination = page },
@@ -405,12 +414,75 @@ class MainActivity : ComponentActivity() {
                     else android.widget.Toast.makeText(this, "Could not delete project", android.widget.Toast.LENGTH_SHORT).show()
                 },
                 onImportMedia = { mediaPicker.launch(arrayOf("image/*", "video/*", "audio/*")) },
+                onCreateGuestWorkspace = { name ->
+                    try {
+                        val created = accountRepository.createGuestWorkspace(name)
+                        activateAccount(created.id)
+                    } catch (error: Exception) {
+                        android.widget.Toast.makeText(this, error.message ?: "Workspace creation failed", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
+                onSwitchAccount = { accountId ->
+                    try {
+                        if (!activateAccount(accountId)) {
+                            android.widget.Toast.makeText(this, "Workspace is unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (error: Exception) {
+                        android.widget.Toast.makeText(this, error.message ?: "Could not switch workspace", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
+                onGoogleSignInRequest = {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Google Sign-In is not configured. No account was connected.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                },
                 onClearCache = { TopCutBridge().clearTemporaryCache() },
                 onCloseEditor = { closeNativeEditor() }
             )
         }
     }
 
+
+    private fun bindRepositoriesForAccount(account: AccountProfile) {
+        projectRepository = ProjectRepository(this, account.id)
+        mediaRepository = MediaRepository(this, account.id)
+        effectRepository = EffectRepository(this, account.id)
+    }
+
+    private fun activateAccount(accountId: String): Boolean {
+        val selected = accountRepository.switchAccount(accountId) ?: return false
+
+        pendingEditorProject = null
+        if (::player.isInitialized) {
+            try {
+                clearPreviewGap()
+                timelinePreviewActive = false
+                timelinePreviewWantsPlayback = false
+                player.stop()
+                player.clearMediaItems()
+            } catch (_: Exception) {}
+        }
+
+        bindRepositoriesForAccount(selected)
+        nativeAccount = selected
+        nativeAccounts = accountRepository.listAccounts()
+        nativeDestination = NativeDestination.HOME
+        synchronized(thumbnailCache) { thumbnailCache.evictAll() }
+
+        // Reload the trusted local editor page so no previous workspace's in-memory
+        // project or media state remains attached after a workspace switch.
+        if (::webView.isInitialized) {
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    webView.loadUrl("https://$APP_ASSET_HOST/assets/web/index.html")
+                }
+            }
+        }
+        refreshNativeState()
+        return true
+    }
 
     private fun refreshNativeState() {
         if (::projectRepository.isInitialized) nativeProjects = projectRepository.list()

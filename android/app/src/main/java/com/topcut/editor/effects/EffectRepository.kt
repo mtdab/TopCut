@@ -3,9 +3,12 @@ package com.topcut.editor.effects
 import android.content.Context
 import org.json.JSONObject
 
-class EffectRepository(context: Context) {
+class EffectRepository(context: Context, ownerId: String) {
+    init {
+        require(com.topcut.editor.account.AccountWorkspaceIds.isValid(ownerId)) { "Invalid workspace ID" }
+    }
     private val preferences = context.getSharedPreferences(
-        "topcut_effects",
+        "topcut_effects_$ownerId",
         Context.MODE_PRIVATE
     )
 

@@ -4,9 +4,12 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MediaRepository(context: Context) {
+class MediaRepository(context: Context, ownerId: String) {
+    init {
+        require(com.topcut.editor.account.AccountWorkspaceIds.isValid(ownerId)) { "Invalid workspace ID" }
+    }
     private val preferences = context.getSharedPreferences(
-        "topcut_media",
+        "topcut_media_$ownerId",
         Context.MODE_PRIVATE
     )
 

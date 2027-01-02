@@ -7,9 +7,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-class ProjectRepository(context: Context) {
+class ProjectRepository(context: Context, ownerId: String) {
 
-    private val projectDirectory = File(context.filesDir, "projects").apply {
+    init {
+        require(com.topcut.editor.account.AccountWorkspaceIds.isValid(ownerId)) { "Invalid workspace ID" }
+    }
+
+    private val projectDirectory = File(context.filesDir, "accounts/$ownerId/projects").apply {
         if (!exists() && !mkdirs()) {
             throw IllegalStateException("Cannot create project directory")
         }
