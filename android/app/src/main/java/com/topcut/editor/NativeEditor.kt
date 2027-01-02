@@ -130,7 +130,19 @@ fun NativeEditorScreen(
         val next = working.deepCopy()
         val mapped = nextTimeline.tracks.flatMap { track -> track.clips.map { clip ->
             val original = next.clips.firstOrNull { it.optString("id") == clip.id }
-            (original?.let { JSONObject(it.toString()) } ?: JSONObject().put("id", clip.id)).apply {
+            (original?.let { JSONObject(it.toString()) } ?: JSONObject().apply {
+                put("id", clip.id)
+                put("name", "Clip")
+                put("uri", clip.mediaUri)
+                put("mimeType", clip.mediaType)
+                put("sourceDurationUs", 0L)
+                put("projectId", next.id)
+                put("parentId", JSONObject.NULL)
+                put("transform", JSONObject())
+                put("transformKeyframes", org.json.JSONArray())
+                put("mask", JSONObject().put("type", "none"))
+                put("audioSettings", JSONObject().put("volume", 1.0).put("muted", false))
+            }).apply {
                 put("startUs", clip.startUs)
                 put("sourceStartUs", clip.sourceStartUs)
                 put("durationUs", clip.durationUs)
@@ -280,8 +292,12 @@ fun NativeEditorScreen(
                 onImportMedia = onImportMedia,
                 onSplit = {
                     val id = selectedId
-                    val split = id?.let { TimelineEngine.splitClip(timelineFromProject(working), it, timeline.playheadUs, "clip-" + UUID.randomUUID()) }
-                    if (split != null) applyTimeline(split) else message = "Geser playhead minimal 0,1 detik dari ujung klip"
+                    val secondId = "clip-" + UUID.randomUUID()
+                    val split = id?.let { TimelineEngine.splitClip(timelineFromProject(working), it, timeline.playheadUs, secondId) }
+                    if (split != null) {
+                        if (id != null) onSaveEffect(secondId, onLoadEffect(id))
+                        applyTimeline(split)
+                    } else message = "Geser playhead minimal 0,1 detik dari ujung klip"
                 },
                 onDelete = {
                     val id = selectedId
@@ -297,9 +313,13 @@ fun NativeEditorScreen(
                     val clip = selectedClip
                     if (id != null && clip != null) {
                         val oldDuration = clip.optLong("durationUs")
-                        val delta = (oldDuration / 10L).coerceAtLeast(100_000L).coerceAtMost(oldDuration - 100_000L)
-                        val trimmed = TimelineEngine.trimStart(timelineFromProject(working), id, clip.optLong("startUs") + delta, oldDuration - delta)
-                        if (trimmed != null) applyTimeline(trimmed)
+                        if (oldDuration <= 200_000L) {
+                            message = "Klip terlalu pendek untuk dipangkas lagi"
+                        } else {
+                            val delta = (oldDuration / 10L).coerceAtLeast(100_000L).coerceAtMost(oldDuration - 100_000L)
+                            val trimmed = TimelineEngine.trimStart(timelineFromProject(working), id, clip.optLong("startUs") + delta, oldDuration - delta)
+                            if (trimmed != null) applyTimeline(trimmed)
+                        }
                     }
                 },
                 onTrim = {
@@ -321,7 +341,7 @@ fun NativeEditorScreen(
                     }
                     refreshPreview(working.deepCopy().apply { clips.add(clip) }); selectedId = clip.optString("id")
                 }; textDialog = true },
-                onMessage = { message = it }
+                onMessage = { if (it.isBlank()) selectedTool = EditorTool.NONE else message = it }
             )
         }
 
