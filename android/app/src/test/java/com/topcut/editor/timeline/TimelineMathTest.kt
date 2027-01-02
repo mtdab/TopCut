@@ -8,6 +8,20 @@ import org.junit.Test
 
 class TimelineMathTest {
     @Test
+    fun centeredPlayheadScrollKeepsTimelinePositionAtViewportCenter() {
+        assertEquals(0, TimelineMath.centeredScrollOffsetPx(0L, 42f, 400))
+        assertEquals(640, TimelineMath.centeredScrollOffsetPx(20_000L, 42f, 400))
+        assertEquals(1_700, TimelineMath.centeredScrollOffsetPx(10_000L, 180f, 200))
+    }
+
+    @Test
+    fun centeredPlayheadScrollHandlesInvalidViewportAndScale() {
+        assertEquals(0, TimelineMath.centeredScrollOffsetPx(10_000L, 42f, 0))
+        assertEquals(0, TimelineMath.centeredScrollOffsetPx(10_000L, 0f, 400))
+        assertEquals(0, TimelineMath.centeredScrollOffsetPx(-1L, 42f, 400))
+    }
+
+    @Test
     fun seekInsideGapRetainsTimelinePositionAndIdentifiesGapBounds() {
         val result = TimelineMath.seekTarget(
             clipStartsMs = listOf(0L, 2_000L, 5_500L),
