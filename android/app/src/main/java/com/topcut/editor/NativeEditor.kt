@@ -1,6 +1,8 @@
 package com.topcut.editor
 
 import android.view.View
+import android.net.Uri
+import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -12,11 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -190,16 +194,70 @@ fun NativeEditorScreen(
                 .clip(RoundedCornerShape(12.dp)).background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f))
-            val activeText = working.clips.firstOrNull { clip ->
-                clip.optString("track") == "text" &&
-                    timeline.playheadUs >= clip.optLong("startUs", 0L) &&
-                    timeline.playheadUs < clip.optLong("startUs", 0L) + clip.optLong("durationUs", 0L)
-            }?.optString("text").orEmpty()
-            if (activeText.isNotBlank()) {
-                Text(activeText, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(10.dp))
-            } else if (working.clips.none { it.optString("mimeType").startsWith("video/") }) {
-                Text("Tambahkan video untuk melihat preview", color = EditorMuted, fontSize = 12.sp)
+            Box(
+                Modifier.fillMaxHeight().aspectRatio(9f / 16f).clip(RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                val activeVisualLayers = remember(working.clips, timeline.playheadUs) {
+                    PreviewCompositor.activeVisualLayers(working.clips, timeline.playheadUs)
+                }
+                activeVisualLayers.forEach { layer ->
+                    val mime = layer.optString("mimeType")
+                    val transform = layer.optJSONObject("transform") ?: JSONObject()
+                    val x = transform.optDouble("x", 0.0).toFloat()
+                    val y = transform.optDouble("y", 0.0).toFloat()
+                    val sx = transform.optDouble("scaleX", 1.0).toFloat().coerceIn(0.01f, 10f)
+                    val sy = transform.optDouble("scaleY", 1.0).toFloat().coerceIn(0.01f, 10f)
+                    val rotation = transform.optDouble("rotation", 0.0).toFloat()
+                    val opacity = transform.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+                    val layerModifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = x * density
+                        translationY = y * density
+                        scaleX = sx
+                        scaleY = sy
+                        rotationZ = rotation
+                        alpha = opacity
+                    }
+                    if (mime.startsWith("image/")) {
+                        key(layer.optString("id"), layer.optString("uri")) {
+                            AndroidView(
+                                factory = { context ->
+                                    ImageView(context).apply {
+                                        scaleType = ImageView.ScaleType.FIT_CENTER
+                                        setImageURI(Uri.parse(layer.optString("uri")))
+                                        contentDescription = layer.optString("name", "Overlay image")
+                                    }
+                                },
+                                modifier = layerModifier
+                            )
+                        }
+                    } else if (mime == "text/plain" || layer.optString("track") == "text") {
+                        val value = layer.optString("text").ifBlank { layer.optString("name") }
+                        if (value.isNotBlank()) {
+                            Text(
+                                value,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.Center)
+                                    .graphicsLayer {
+                                        translationX = x * density
+                                        translationY = y * density
+                                        scaleX = sx
+                                        scaleY = sy
+                                        rotationZ = rotation
+                                        alpha = opacity
+                                    }
+                                    .background(Color(0x66000000), RoundedCornerShape(6.dp))
+                                    .padding(10.dp)
+                            )
+                        }
+                    }
+                }
+                if (working.clips.none { it.optString("mimeType").startsWith("video/") || it.optString("mimeType").startsWith("image/") }) {
+                    Text("Tambahkan media untuk melihat preview", color = EditorMuted, fontSize = 12.sp)
+                }
             }
             Surface(
                 color = Color(0x99000000), shape = RoundedCornerShape(30.dp),
