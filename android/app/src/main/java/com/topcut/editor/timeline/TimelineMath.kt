@@ -1,6 +1,21 @@
 package com.topcut.editor.timeline
 
 object TimelineMath {
+    /**
+     * Horizontal scroll needed to keep a timeline position under a fixed
+     * centered playhead. pixelsPerSecond is the current visual timeline scale.
+     */
+    fun centeredScrollOffsetPx(
+        positionMs: Long,
+        pixelsPerSecond: Float,
+        viewportWidthPx: Int
+    ): Int {
+        if (viewportWidthPx <= 0 || !pixelsPerSecond.isFinite() || pixelsPerSecond <= 0f) return 0
+        val positionPx = (positionMs.coerceAtLeast(0L) / 1000.0) * pixelsPerSecond
+        return (positionPx - viewportWidthPx / 2.0).coerceAtLeast(0.0)
+            .coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
+    }
+
     data class SeekTarget(
         val clipIndex: Int,
         val clipPositionMs: Long,
