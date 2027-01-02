@@ -290,6 +290,19 @@ fun NativeEditorScreen(
                 },
                 onAddMedia = { item, track -> addMedia(item, track) },
                 onImportMedia = onImportMedia,
+                onToggleMute = {
+                    val id = selectedId
+                    if (id != null) {
+                        val next = working.deepCopy()
+                        val target = next.clips.firstOrNull { it.optString("id") == id }
+                        if (target != null) {
+                            val audio = target.optJSONObject("audioSettings") ?: JSONObject()
+                            audio.put("muted", !audio.optBoolean("muted", false))
+                            target.put("audioSettings", audio)
+                            refreshPreview(next)
+                        }
+                    }
+                },
                 onSplit = {
                     val id = selectedId
                     val secondId = "clip-" + UUID.randomUUID()
@@ -407,6 +420,7 @@ private fun EditorToolPanel(
     onEffectChange: (EffectSettings) -> Unit,
     onAddMedia: (ImportedMedia, String) -> Unit,
     onImportMedia: () -> Unit,
+    onToggleMute: () -> Unit,
     onSplit: () -> Unit,
     onDelete: () -> Unit,
     onTrim: () -> Unit,
@@ -436,6 +450,10 @@ private fun EditorToolPanel(
                 }
                 Button(onClick = onImportMedia) { Text("＋ Impor media") }
                 if (items.isEmpty()) Text("Belum ada media yang sesuai. Impor media terlebih dahulu.", color = EditorMuted, fontSize = 10.sp)
+                if (selectedClip != null && (selectedClip.optString("track") == "audio" || selectedClip.optString("mimeType").startsWith("video/"))) {
+                    val muted = selectedClip.optJSONObject("audioSettings")?.optBoolean("muted", false) ?: false
+                    OutlinedButton(onClick = onToggleMute) { Text(if (muted) "Unmute selected clip" else "Mute selected clip") }
+                }
                 items.forEach { item ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(EditorPanel).clickable { onAddMedia(item, target) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (item.mimeType.startsWith("audio/")) "♫" else "▣", color = EditorAccent)
