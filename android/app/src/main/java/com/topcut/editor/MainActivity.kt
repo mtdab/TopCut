@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var previewClipDurationsMs: List<Long> = emptyList()
     private var activeExportTransformer: Transformer? = null
     private var activeExportOutput: File? = null
+    @Volatile private var exportSaving = false
     private val exportProgressHandler = Handler(Looper.getMainLooper())
     private val exportProgressRunnable = object : Runnable {
         override fun run() {
@@ -534,7 +535,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportTimeline(clipsJson: String, configJson: String): Boolean {
-        if (activeExportTransformer != null) {
+        if (activeExportTransformer != null || exportSaving) {
             notifyExportFinished(false, "An export is already running.")
             return false
         }
@@ -708,26 +709,38 @@ class MainActivity : ComponentActivity() {
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         exportProgressHandler.removeCallbacks(exportProgressRunnable)
-                        try {
-                            saveExportToMediaStore(output, safeName, format)
-                            output.delete()
-                            activeExportTransformer = null
-                            activeExportOutput = null
-                            notifyExportProgress(100)
-                            notifyExportFinished(
-                                true,
-                                if (audioOnly) {
-                                    "M4A export complete. Saved to Music/TopCut."
+                        if (exportSaving) return
+                        exportSaving = true
+                        Thread({
+                            var saveError: Exception? = null
+                            try {
+                                saveExportToMediaStore(output, safeName, format)
+                            } catch (error: Exception) {
+                                saveError = error
+                            }
+                            runOnUiThread {
+                                output.delete()
+                                activeExportTransformer = null
+                                activeExportOutput = null
+                                exportSaving = false
+                                if (saveError == null) {
+                                    notifyExportProgress(100)
+                                    notifyExportFinished(
+                                        true,
+                                        if (audioOnly) {
+                                            "M4A export complete. Saved to Music/TopCut."
+                                        } else {
+                                            "MP4 export complete. Saved to Movies/TopCut. Encoder bitrate: ${effectiveVideoBitrate / 1_000_000} Mbps."
+                                        }
+                                    )
                                 } else {
-                                    "MP4 export complete. Saved to Movies/TopCut. Encoder bitrate: ${effectiveVideoBitrate / 1_000_000} Mbps."
+                                    notifyExportFinished(
+                                        false,
+                                        "Render finished, but saving failed: " + saveError?.message
+                                    )
                                 }
-                            )
-                        } catch (error: Exception) {
-                            activeExportTransformer = null
-                            activeExportOutput = null
-                            output.delete()
-                            notifyExportFinished(false, "Render finished, but saving failed: " + error.message)
-                        }
+                            }
+                        }, "TopCut-MediaStore-Save").start()
                     }
 
                     override fun onError(
@@ -736,6 +749,7 @@ class MainActivity : ComponentActivity() {
                         exportException: ExportException
                     ) {
                         exportProgressHandler.removeCallbacks(exportProgressRunnable)
+                        if (exportSaving) return
                         activeExportTransformer = null
                         activeExportOutput = null
                         output.delete()
@@ -776,6 +790,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelTimelineExport() {
+        if (exportSaving) {
+            notifyExportFinished(false, "The render is complete; saving the exported file is still in progress.")
+            return
+        }
         val transformer = activeExportTransformer ?: return
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         activeExportTransformer = null
