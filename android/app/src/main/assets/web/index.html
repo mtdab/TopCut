@@ -1217,6 +1217,16 @@ function addMediaToTimeline(media) {
             (Number(item.startUs) || 0) + (Number(item.durationUs) || 0)
         ), 0);
 
+    const sourceDurationMs = Number(media.durationMs) || 0;
+    const durationUs = mime.startsWith("image/")
+        ? 5000000
+        : Math.round(sourceDurationMs * 1000);
+
+    if (durationUs <= 0) {
+        alert("TopCut tidak dapat membaca durasi media ini. Coba impor ulang.");
+        return;
+    }
+
     const clip = {
         id: "clip-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
         name: media.name || "Untitled media",
@@ -1225,7 +1235,7 @@ function addMediaToTimeline(media) {
         track: track,
         startUs: lastEnd,
         sourceStartUs: 0,
-        durationUs: 5000000,
+        durationUs: durationUs,
         projectId: activeProject.id
     };
 
