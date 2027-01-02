@@ -4,7 +4,10 @@ object TimelineMath {
     data class SeekTarget(
         val clipIndex: Int,
         val clipPositionMs: Long,
-        val timelinePositionMs: Long
+        val timelinePositionMs: Long,
+        val isGap: Boolean = false,
+        val gapStartMs: Long? = null,
+        val gapEndMs: Long? = null
     )
 
     fun seekTarget(
@@ -19,20 +22,42 @@ object TimelineMath {
         }
 
         val position = timelinePositionMs.coerceAtLeast(0L)
-        val index = clipStartsMs.indices.firstOrNull { candidate ->
-            val start = clipStartsMs[candidate].coerceAtLeast(0L)
-            val duration = clipDurationsMs[candidate]
-            position < start + duration
-        } ?: clipStartsMs.lastIndex
+        for (index in clipStartsMs.indices) {
+            val start = clipStartsMs[index].coerceAtLeast(0L)
+            val duration = clipDurationsMs[index]
+            val end = start + duration
 
-        val start = clipStartsMs[index].coerceAtLeast(0L)
-        val duration = clipDurationsMs[index]
-        val offset = (position - start).coerceIn(0L, duration - 1L)
+            if (position < start) {
+                val previousEnd = if (index == 0) 0L else {
+                    clipStartsMs[index - 1].coerceAtLeast(0L) +
+                        clipDurationsMs[index - 1]
+                }
+                if (position >= previousEnd) {
+                    return SeekTarget(
+                        clipIndex = index,
+                        clipPositionMs = 0L,
+                        timelinePositionMs = position,
+                        isGap = true,
+                        gapStartMs = previousEnd,
+                        gapEndMs = start
+                    )
+                }
+            }
 
+            if (position < end) {
+                val offset = (position - start).coerceAtLeast(0L)
+                return SeekTarget(index, offset, start + offset)
+            }
+        }
+
+        val last = clipStartsMs.lastIndex
+        val lastStart = clipStartsMs[last].coerceAtLeast(0L)
+        val lastDuration = clipDurationsMs[last]
+        val lastOffset = (lastDuration - 1L).coerceAtLeast(0L)
         return SeekTarget(
-            clipIndex = index,
-            clipPositionMs = offset,
-            timelinePositionMs = start + offset
+            clipIndex = last,
+            clipPositionMs = lastOffset,
+            timelinePositionMs = lastStart + lastOffset
         )
     }
 
