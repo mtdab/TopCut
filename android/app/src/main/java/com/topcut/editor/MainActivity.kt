@@ -532,18 +532,33 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }
                     }
-            } catch (_: GetCredentialCancellationException) {
+            } catch (error: GetCredentialCancellationException) {
                 googleSignInInProgress = false
+                // Do not label every Credential Manager cancellation as a user action.
+                // Keep the concrete exception in Logcat so OAuth/provider failures can
+                // be distinguished from an intentional dismissal during device testing.
+                android.util.Log.e(
+                    "TopCutGoogleAuth",
+                    "Credential Manager ended the Google sign-in flow: ${error.javaClass.name}; message=${error.message}",
+                    error
+                )
+                val detail = error.localizedMessage?.takeIf { it.isNotBlank() }
+                val message = if (detail == null) {
+                    "Google menghentikan proses login sebelum token diterima. Coba lagi; detail teknis tersimpan di log."
+                } else {
+                    "Proses login Google dihentikan: $detail"
+                }
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    "Login Google dibatalkan.",
-                    android.widget.Toast.LENGTH_SHORT
+                    message,
+                    android.widget.Toast.LENGTH_LONG
                 ).show()
             } catch (error: Exception) {
                 googleSignInInProgress = false
+                android.util.Log.e("TopCutGoogleAuth", "Google sign-in failed before Firebase completion", error)
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    "Google Sign-In gagal: ${error.localizedMessage ?: "periksa konfigurasi akun."}",
+                    "Google Sign-In gagal: ${error.javaClass.simpleName}: ${error.localizedMessage ?: "tidak ada detail"}",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }
