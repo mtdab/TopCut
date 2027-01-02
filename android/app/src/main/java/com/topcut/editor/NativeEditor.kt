@@ -130,19 +130,18 @@ fun NativeEditorScreen(
         val next = working.deepCopy()
         val mapped = nextTimeline.tracks.flatMap { track -> track.clips.map { clip ->
             val original = next.clips.firstOrNull { it.optString("id") == clip.id }
-            (original?.let { JSONObject(it.toString()) } ?: JSONObject().apply {
-                put("id", clip.id)
-                put("name", "Clip")
-                put("uri", clip.mediaUri)
-                put("mimeType", clip.mediaType)
-                put("sourceDurationUs", 0L)
-                put("projectId", next.id)
-                put("parentId", JSONObject.NULL)
-                put("transform", JSONObject())
-                put("transformKeyframes", org.json.JSONArray())
+            val template = original ?: next.clips.firstOrNull {
+                it.optString("uri") == clip.mediaUri && it.optString("mimeType") == clip.mediaType
+            }
+            (template?.let { JSONObject(it.toString()) } ?: JSONObject().apply {
+                put("id", clip.id); put("name", "Clip"); put("uri", clip.mediaUri)
+                put("mimeType", clip.mediaType); put("sourceDurationUs", 0L)
+                put("projectId", next.id); put("parentId", JSONObject.NULL)
+                put("transform", JSONObject()); put("transformKeyframes", org.json.JSONArray())
                 put("mask", JSONObject().put("type", "none"))
                 put("audioSettings", JSONObject().put("volume", 1.0).put("muted", false))
             }).apply {
+                put("id", clip.id)
                 put("startUs", clip.startUs)
                 put("sourceStartUs", clip.sourceStartUs)
                 put("durationUs", clip.durationUs)
@@ -175,7 +174,14 @@ fun NativeEditorScreen(
             contentAlignment = Alignment.Center
         ) {
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-            if (working.clips.none { it.optString("mimeType").startsWith("video/") }) {
+            val activeText = working.clips.firstOrNull { clip ->
+                clip.optString("track") == "text" &&
+                    timeline.playheadUs >= clip.optLong("startUs", 0L) &&
+                    timeline.playheadUs < clip.optLong("startUs", 0L) + clip.optLong("durationUs", 0L)
+            }?.optString("text").orEmpty()
+            if (activeText.isNotBlank()) {
+                Text(activeText, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(10.dp))
+            } else if (working.clips.none { it.optString("mimeType").startsWith("video/") }) {
                 Text("Tambahkan video untuk melihat preview", color = EditorMuted, fontSize = 12.sp)
             }
             Surface(
