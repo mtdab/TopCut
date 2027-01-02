@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.topcut.editor.project.Project
+import com.topcut.editor.account.AccountProfile
+import com.topcut.editor.account.AccountProvider
 
 enum class NativeDestination { HOME, PROJECTS, MEDIA, SETTINGS, EDITOR }
 data class ImportedMedia(val uri: String, val name: String, val mimeType: String, val size: Long, val durationMs: Long)
@@ -31,11 +33,14 @@ private val Canvas = Color(0xFFF3F7FF)
 
 @Composable
 fun TopCutNativeApp(
-    projects: List<Project>, mediaItems: List<ImportedMedia>, destination: NativeDestination,
+    projects: List<Project>, mediaItems: List<ImportedMedia>,
+    currentAccount: AccountProfile, accounts: List<AccountProfile>, destination: NativeDestination,
     editorView: View, onNavigate: (NativeDestination) -> Unit,
     onCreateProject: (String) -> Unit, onOpenProject: (Project) -> Unit,
     onRenameProject: (Project, String) -> Unit, onDuplicateProject: (Project) -> Unit,
     onDeleteProject: (Project) -> Unit, onImportMedia: () -> Unit,
+    onCreateGuestWorkspace: (String) -> Unit, onSwitchAccount: (String) -> Unit,
+    onGoogleSignInRequest: () -> Unit,
     onClearCache: () -> Boolean, onCloseEditor: () -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
@@ -81,7 +86,11 @@ fun TopCutNativeApp(
                         onDuplicateProject, onDeleteProject, { createDialog = true }
                     )
                     NativeDestination.MEDIA -> MediaScreen(Modifier.padding(inset), mediaItems, onImportMedia)
-                    NativeDestination.SETTINGS -> SettingsScreen(Modifier.padding(inset), onClearCache)
+                    NativeDestination.SETTINGS -> SettingsScreen(
+                        Modifier.padding(inset), currentAccount, accounts,
+                        onSwitchAccount, onCreateGuestWorkspace, onGoogleSignInRequest,
+                        onClearCache
+                    )
                     NativeDestination.EDITOR -> Unit
                 }
             }
@@ -277,13 +286,49 @@ private fun MediaScreen(modifier: Modifier, mediaItems: List<ImportedMedia>, onI
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier, onClearCache: () -> Boolean) {
+private fun SettingsScreen(
+    modifier: Modifier,
+    currentAccount: AccountProfile,
+    accounts: List<AccountProfile>,
+    onSwitchAccount: (String) -> Unit,
+    onCreateGuestWorkspace: (String) -> Unit,
+    onGoogleSignInRequest: () -> Unit,
+    onClearCache: () -> Boolean
+) {
     var status by remember { mutableStateOf("") }
+    var showAccountPicker by remember { mutableStateOf(false) }
+    var showCreateWorkspace by remember { mutableStateOf(false) }
+    var showGoogleInfo by remember { mutableStateOf(false) }
+    var workspaceName by remember { mutableStateOf("Personal Workspace") }
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Settings", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Black)
-        Text("TOPCUT · LOCAL WORKSPACE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        SettingsCard("Account & Workspace", "Projects and imported media are stored locally on this device. Guest workspace works without payment or a cloud dependency.", "LOCAL WORKSPACE · ACTIVE")
-        SettingsCard("Google Sign-In", "Google account linking is not enabled yet. It requires a real OAuth Web Client ID and Android app configuration.", "NOT CONFIGURED")
+        Text("TOPCUT · ACCOUNT & WORKSPACE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+
+        SettingsCard(
+            "Active Workspace",
+            "${currentAccount.displayName} · ${if (currentAccount.provider == AccountProvider.GUEST) "Guest workspace stored only on this device" else "Google account"}",
+            "${if (currentAccount.provider == AccountProvider.GUEST) "GUEST" else "GOOGLE"} · ACTIVE"
+        )
+        OutlinedButton(
+            onClick = { showAccountPicker = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Switch Account / Workspace") }
+        Button(
+            onClick = { workspaceName = "Personal Workspace"; showCreateWorkspace = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Blue)
+        ) { Text("＋  Create Guest Workspace") }
+        OutlinedButton(
+            onClick = { showGoogleInfo = true; onGoogleSignInRequest() },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Connect Google Account") }
+        Text(
+            "Guest workspaces are separate local spaces. Google Sign-In is not configured, so TopCut will not pretend an account is connected.",
+            color = Muted,
+            fontSize = 11.sp
+        )
+
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Preferences", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -292,7 +337,87 @@ private fun SettingsScreen(modifier: Modifier, onClearCache: () -> Boolean) {
                 if (status.isNotBlank()) Text(status, color = if (status.startsWith("Temporary")) Color(0xFF147D4B) else Color(0xFFB42318), fontSize = 11.sp)
             }
         }
-        SettingsCard("About TopCut", "Native Android interface migration is in progress. The existing editor remains available while its editing engine is migrated and tested.")
+        SettingsCard("About TopCut", "Account data is separated into per-workspace project, media metadata, and effect storage. Existing pre-account data is copied into the original Guest workspace without deleting the source.")
+    }
+
+    if (showAccountPicker) {
+        AlertDialog(
+            onDismissRequest = { showAccountPicker = false },
+            title = { Text("Switch account or workspace") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    accounts.forEach { account ->
+                        val providerLabel = if (account.provider == AccountProvider.GUEST) "Guest · This device" else "Google"
+                        OutlinedButton(
+                            onClick = {
+                                showAccountPicker = false
+                                if (account.id != currentAccount.id) onSwitchAccount(account.id)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = account.id != currentAccount.id
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(account.displayName, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (account.id == currentAccount.id) "Currently active" else providerLabel,
+                                    color = Muted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                    if (accounts.isEmpty()) Text("No saved workspaces are available.", color = Muted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccountPicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showCreateWorkspace) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspace = false },
+            title = { Text("Create Guest Workspace") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This creates a separate local workspace. Your current projects and media stay in their existing workspace.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = workspaceName,
+                        onValueChange = { workspaceName = it.take(48) },
+                        label = { Text("Workspace name") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = workspaceName.trim()
+                        if (clean.isNotEmpty()) {
+                            showCreateWorkspace = false
+                            onCreateGuestWorkspace(clean)
+                        }
+                    },
+                    enabled = workspaceName.trim().isNotEmpty()
+                ) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateWorkspace = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showGoogleInfo) {
+        AlertDialog(
+            onDismissRequest = { showGoogleInfo = false },
+            title = { Text("Google Sign-In unavailable") },
+            text = {
+                Text("A real OAuth Web Client ID and token verification backend are not configured. No Google profile was created and no workspace data was uploaded.")
+            },
+            confirmButton = { TextButton(onClick = { showGoogleInfo = false }) { Text("Understood") } }
+        )
     }
 }
 
