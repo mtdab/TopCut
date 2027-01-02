@@ -39,44 +39,51 @@ fun TopCutNativeApp(
     onClearCache: () -> Boolean, onCloseEditor: () -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
-    if (destination == NativeDestination.EDITOR) {
-        BackHandler { onCloseEditor() }
+    Box(Modifier.fillMaxSize()) {
+        // Keep WebView attached behind native screens so its local page can finish loading.
         AndroidView(factory = { editorView }, modifier = Modifier.fillMaxSize())
-    } else {
-        Scaffold(
-            containerColor = Canvas,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White) {
-                    listOf(
-                        Triple(NativeDestination.HOME, "⌂", "Home"),
-                        Triple(NativeDestination.PROJECTS, "▤", "Projects"),
-                        Triple(NativeDestination.MEDIA, "▧", "Media"),
-                        Triple(NativeDestination.SETTINGS, "⚙", "Settings")
-                    ).forEach { (page, symbol, label) ->
-                        NavigationBarItem(
-                            selected = destination == page,
-                            onClick = { onNavigate(page) },
-                            icon = { Text(symbol, fontSize = 18.sp) },
-                            label = { Text(label, fontSize = 10.sp) }
-                        )
+        if (destination == NativeDestination.EDITOR) {
+            BackHandler { onCloseEditor() }
+        } else {
+            BackHandler(enabled = destination != NativeDestination.HOME) {
+                onNavigate(NativeDestination.HOME)
+            }
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Canvas,
+                bottomBar = {
+                    NavigationBar(containerColor = Color.White) {
+                        listOf(
+                            Triple(NativeDestination.HOME, "⌂", "Home"),
+                            Triple(NativeDestination.PROJECTS, "▤", "Projects"),
+                            Triple(NativeDestination.MEDIA, "▧", "Media"),
+                            Triple(NativeDestination.SETTINGS, "⚙", "Settings")
+                        ).forEach { (page, symbol, label) ->
+                            NavigationBarItem(
+                                selected = destination == page,
+                                onClick = { onNavigate(page) },
+                                icon = { Text(symbol, fontSize = 18.sp) },
+                                label = { Text(label, fontSize = 10.sp) }
+                            )
+                        }
                     }
                 }
-            }
-        ) { inset ->
-            when (destination) {
-                NativeDestination.HOME -> HomeScreen(
-                    Modifier.padding(inset), projects, mediaItems.size,
-                    { createDialog = true }, onImportMedia, onOpenProject,
-                    { onNavigate(NativeDestination.PROJECTS) },
-                    { onNavigate(NativeDestination.MEDIA) }
-                )
-                NativeDestination.PROJECTS -> ProjectsScreen(
-                    Modifier.padding(inset), projects, onOpenProject, onRenameProject,
-                    onDuplicateProject, onDeleteProject, { createDialog = true }
-                )
-                NativeDestination.MEDIA -> MediaScreen(Modifier.padding(inset), mediaItems, onImportMedia)
-                NativeDestination.SETTINGS -> SettingsScreen(Modifier.padding(inset), onClearCache)
-                NativeDestination.EDITOR -> Unit
+            ) { inset ->
+                when (destination) {
+                    NativeDestination.HOME -> HomeScreen(
+                        Modifier.padding(inset), projects, mediaItems.size,
+                        { createDialog = true }, onImportMedia, onOpenProject,
+                        { onNavigate(NativeDestination.PROJECTS) },
+                        { onNavigate(NativeDestination.MEDIA) }
+                    )
+                    NativeDestination.PROJECTS -> ProjectsScreen(
+                        Modifier.padding(inset), projects, onOpenProject, onRenameProject,
+                        onDuplicateProject, onDeleteProject, { createDialog = true }
+                    )
+                    NativeDestination.MEDIA -> MediaScreen(Modifier.padding(inset), mediaItems, onImportMedia)
+                    NativeDestination.SETTINGS -> SettingsScreen(Modifier.padding(inset), onClearCache)
+                    NativeDestination.EDITOR -> Unit
+                }
             }
         }
     }
