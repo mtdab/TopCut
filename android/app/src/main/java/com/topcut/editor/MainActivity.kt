@@ -146,10 +146,12 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {}
 
             mediaArray.put(JSONObject().apply {
+                val mimeType = contentResolver.getType(uri) ?: "unknown"
                 put("uri", uri.toString())
                 put("name", getFileName(uri))
-                put("mimeType", contentResolver.getType(uri) ?: "unknown")
+                put("mimeType", mimeType)
                 put("size", getFileSize(uri))
+                put("durationMs", getMediaDurationMs(uri, mimeType))
             })
         }
 
@@ -382,6 +384,26 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {}
 
         return result
+    }
+
+    private fun getMediaDurationMs(uri: Uri, mimeType: String): Long {
+        if (!mimeType.startsWith("video/") &&
+            !mimeType.startsWith("audio/")) return 0L
+
+        val retriever = MediaMetadataRetriever()
+
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {}
+        }
     }
 
     private fun getFileSize(uri: Uri): Long {
@@ -1000,7 +1022,35 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun listMedia(): String = mediaRepository.load().toString()
+        fun listMedia(): String {
+            val items = mediaRepository.load()
+            var changed = false
+
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val uriString = item.optString("uri", "")
+                val mimeType = item.optString("mimeType", "")
+
+                if (uriString.isBlank()) continue
+                if (!mimeType.startsWith("video/") &&
+                    !mimeType.startsWith("audio/")) continue
+
+                if (item.optLong("durationMs", 0L) <= 0L) {
+                    val duration = getMediaDurationMs(
+                        Uri.parse(uriString),
+                        mimeType
+                    )
+
+                    if (duration > 0L) {
+                        item.put("durationMs", duration)
+                        changed = true
+                    }
+                }
+            }
+
+            if (changed) mediaRepository.save(items)
+            return items.toString()
+        }
 
         fun getMediaThumbnail(uri: String): String {
             synchronized(thumbnailCache) {
