@@ -4,7 +4,6 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,8 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -81,7 +78,7 @@ fun NativeEditorScreen(
 
     val selectedClip = working.clips.firstOrNull { it.optString("id") == selectedId }
     val durationUs = timeline.durationUs.coerceAtLeast(1L)
-    val scale = zoom.coerceIn(12f, 180f)
+    val scale = zoom.coerceIn(12f, 110f)
     val timelineScroll = rememberScrollState()
     val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
@@ -178,7 +175,7 @@ fun NativeEditorScreen(
                 .clip(RoundedCornerShape(12.dp)).background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f))
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
             val activeText = working.clips.firstOrNull { clip ->
                 clip.optString("track") == "text" &&
                     timeline.playheadUs >= clip.optLong("startUs", 0L) &&
@@ -215,8 +212,8 @@ fun NativeEditorScreen(
             Text(formatEditorTime(timeline.playheadUs), color = EditorText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(formatEditorTime(maxOf(timeline.durationUs, previewDurationMs * 1000L)), color = EditorMuted, fontSize = 11.sp)
-            TextButton(onClick = { zoom = (zoom * 1.2f).coerceAtMost(180f) }) { Text("＋", color = EditorText) }
-            TextButton(onClick = { zoom = (zoom / 1.2f).coerceAtLeast(12f) }) { Text("－", color = EditorText) }
+            TextButton(onClick = { zoom = (zoom + 10f).coerceAtMost(110f) }) { Text("＋", color = EditorText) }
+            TextButton(onClick = { zoom = (zoom - 10f).coerceAtLeast(12f) }) { Text("－", color = EditorText) }
         }
 
         Column(
@@ -228,29 +225,11 @@ fun NativeEditorScreen(
             ) {
                 Text("TIMELINE", color = EditorMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                Text("${working.clips.size} clips · cubit untuk zoom", color = EditorMuted, fontSize = 9.sp)
+                Text("${working.clips.size} clips", color = EditorMuted, fontSize = 9.sp)
             }
-            Box(
-                Modifier.weight(1f).fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, _, zoomChange, _ ->
-                            // Pinch changes only the timeline's visual pixels-per-second.
-                            // Clip start/duration values remain untouched.
-                            zoom = (zoom * zoomChange).coerceIn(12f, 180f)
-                        }
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        val x = size.width * 0.5f
-                        drawLine(
-                            color = EditorMint.copy(alpha = 0.9f),
-                            start = Offset(x, 0f),
-                            end = Offset(x, size.height),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             ) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 val trackNames = listOf("video" to "VIDEO", "video2" to "OVERLAY", "audio" to "AUDIO", "text" to "TEXT")
                 trackNames.forEach { (trackId, label) ->
                     Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +280,6 @@ fun NativeEditorScreen(
                         }
                     }
                 }
-            }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Playhead", color = EditorMuted, fontSize = 9.sp)
