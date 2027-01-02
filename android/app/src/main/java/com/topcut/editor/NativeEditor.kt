@@ -74,6 +74,7 @@ fun NativeEditorScreen(
     val selectedClip = working.clips.firstOrNull { it.optString("id") == selectedId }
     val durationUs = timeline.durationUs.coerceAtLeast(1L)
     val scale = zoom.coerceIn(12f, 110f)
+    val timelineScroll = rememberScrollState()
     val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
     val selectedIsAudio = selectedClip?.optString("mimeType", "")?.startsWith("audio/") == true
@@ -200,7 +201,7 @@ fun NativeEditorScreen(
                             Text(label, color = EditorMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(
-                            Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())
+                            Modifier.weight(1f).fillMaxHeight().horizontalScroll(timelineScroll)
                                 .background(Color(0xFF14161D)).padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -270,17 +271,7 @@ fun NativeEditorScreen(
                     selectedId?.let { onSaveEffect(it, value) }
                 },
                 onAddMedia = { item, track -> addMedia(item, track) },
-                onAddText = { value ->
-                    val start = timeline.durationUs
-                    val clip = JSONObject().apply {
-                        put("id", "text-" + UUID.randomUUID().toString()); put("name", value.take(48)); put("text", value)
-                        put("uri", ""); put("mimeType", "text/plain"); put("track", "text")
-                        put("startUs", start); put("sourceStartUs", 0L); put("sourceDurationUs", 0L)
-                        put("durationUs", 3_000_000L); put("projectId", working.id); put("parentId", JSONObject.NULL)
-                    }
-                    refreshPreview(working.deepCopy().apply { clips.add(clip) }); selectedId = clip.optString("id")
-                    selectedTool = EditorTool.NONE
-                },
+                onImportMedia = onImportMedia,
                 onSplit = {
                     val id = selectedId
                     val split = id?.let { TimelineEngine.splitClip(timelineFromProject(working), it, timeline.playheadUs, "clip-" + UUID.randomUUID()) }
@@ -293,6 +284,16 @@ fun NativeEditorScreen(
                         onSaveEffect(id, EffectSettings())
                         applyTimeline(removed)
                         selectedId = null
+                    }
+                },
+                onTrimStart = {
+                    val id = selectedId
+                    val clip = selectedClip
+                    if (id != null && clip != null) {
+                        val oldDuration = clip.optLong("durationUs")
+                        val delta = (oldDuration / 10L).coerceAtLeast(100_000L).coerceAtMost(oldDuration - 100_000L)
+                        val trimmed = TimelineEngine.trimStart(timelineFromProject(working), id, clip.optLong("startUs") + delta, oldDuration - delta)
+                        if (trimmed != null) applyTimeline(trimmed)
                     }
                 },
                 onTrim = {
@@ -379,10 +380,11 @@ private fun EditorToolPanel(
     effect: EffectSettings,
     onEffectChange: (EffectSettings) -> Unit,
     onAddMedia: (ImportedMedia, String) -> Unit,
-    onAddText: (String) -> Unit,
+    onImportMedia: () -> Unit,
     onSplit: () -> Unit,
     onDelete: () -> Unit,
     onTrim: () -> Unit,
+    onTrimStart: () -> Unit,
     onAddTextRequest: () -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -406,6 +408,7 @@ private fun EditorToolPanel(
                         else -> it.mimeType.startsWith("video/") || it.mimeType.startsWith("image/")
                     }
                 }
+                Button(onClick = onImportMedia) { Text("＋ Impor media") }
                 if (items.isEmpty()) Text("Belum ada media yang sesuai. Impor media terlebih dahulu.", color = EditorMuted, fontSize = 10.sp)
                 items.forEach { item ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(EditorPanel).clickable { onAddMedia(item, target) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -427,18 +430,13 @@ private fun EditorToolPanel(
                     EffectSlider("Brightness", effect.brightness, -100f, 100f) { onEffectChange(effect.copy(brightness = it)) }
                     EffectSlider("Contrast", effect.contrast, 0f, 200f) { onEffectChange(effect.copy(contrast = it)) }
                     EffectSlider("Saturation", effect.saturation, 0f, 200f) { onEffectChange(effect.copy(saturation = it)) }
-                    EffectSlider("Temperature", effect.temperature, -100f, 100f) { onEffectChange(effect.copy(temperature = it)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("none", "vintage", "mono").forEach { filter ->
-                            FilterChip(effect.filter == filter, { onEffectChange(effect.copy(filter = filter)) }, label = { Text(filter) })
-                        }
-                    }
                 }
             }
             else -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Button(onClick = onSplit, enabled = selectedClip != null) { Text("Split") }
-                    Button(onClick = onTrim, enabled = selectedClip != null) { Text("Trim") }
+                    Button(onClick = onTrimStart, enabled = selectedClip != null) { Text("Trim start") }
+                    Button(onClick = onTrim, enabled = selectedClip != null) { Text("Trim end") }
                     Button(onClick = onDelete, enabled = selectedClip != null, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9F3549))) { Text("Delete") }
                 }
                 if (selectedClip == null) Text("Pilih klip untuk mengakses operasi timeline.", color = EditorMuted, fontSize = 10.sp)
