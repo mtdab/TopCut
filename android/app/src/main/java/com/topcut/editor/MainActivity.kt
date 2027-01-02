@@ -108,6 +108,11 @@ class MainActivity : ComponentActivity() {
     private var nativeAccounts by mutableStateOf<List<AccountProfile>>(listOf(AccountProfile.legacyGuest()))
     private var nativeDestination by mutableStateOf(NativeDestination.HOME)
     private var pendingEditorProject: Project? = null
+    private var nativeEditorProject by mutableStateOf<Project?>(null)
+    private var nativePreviewPositionMs by mutableStateOf(0L)
+    private var nativePreviewDurationMs by mutableStateOf(0L)
+    private var nativeExportProgress by mutableStateOf(-1)
+    private var nativeExportStatus by mutableStateOf("")
     private var webViewReady = false
     private var googleSignInInProgress = false
 
@@ -183,6 +188,8 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (_: Exception) {}
             }
+            nativePreviewPositionMs = previewPosition
+            nativePreviewDurationMs = previewDuration
             exportProgressHandler.postDelayed(this, 100L)
         }
     }
@@ -303,6 +310,7 @@ class MainActivity : ComponentActivity() {
                     previewClipDurationsMs[previousIndex]
                 val nextStart = previewClipStartsMs[nextIndex]
                 previewCurrentClipIndex = nextIndex
+                applyTimelineClipEffect(nextIndex)
 
                 if (nextStart > previousEnd) {
                     player.pause()
@@ -444,7 +452,53 @@ class MainActivity : ComponentActivity() {
                 },
                 onGoogleSignInRequest = { requestGoogleSignIn() },
                 onClearCache = { TopCutBridge().clearTemporaryCache() },
-                onCloseEditor = { closeNativeEditor() }
+                onCloseEditor = { closeNativeEditor() },
+                editorProject = nativeEditorProject,
+                previewView = playerView,
+                previewPositionMs = nativePreviewPositionMs,
+                previewDurationMs = nativePreviewDurationMs,
+                exportProgress = nativeExportProgress,
+                exportStatus = nativeExportStatus,
+                onSaveEditorProject = { project ->
+                    try {
+                        projectRepository.save(project)
+                        nativeEditorProject = project
+                        refreshNativeState()
+                        true
+                    } catch (_: Exception) { false }
+                },
+                onPreviewTimeline = { project ->
+                    val loaded = TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+                        project.clips.forEach { put(org.json.JSONObject(it.toString())) }
+                    }.toString())
+                    if (loaded) applyTimelineClipEffect(0)
+                    loaded
+                },
+                onTogglePreview = { shouldPlay ->
+                    if (shouldPlay) TopCutBridge().playPreview() else TopCutBridge().pausePreview()
+                },
+                onSeekPreview = { positionMs -> TopCutBridge().seekTimelinePreview(positionMs) },
+                onLoadClipEffect = { clipId ->
+                    effectRepository.load(nativeEditorProject?.id.orEmpty(), clipId)?.settings ?: EffectSettings()
+                },
+                onSaveClipEffect = { clipId, settings ->
+                    val projectId = nativeEditorProject?.id.orEmpty()
+                    val old = effectRepository.load(projectId, clipId)
+                    effectRepository.save(projectId, ClipEffect(clipId, settings, old?.keyframes ?: KeyframeTrack()))
+                },
+                onApplyPreviewEffect = { settings -> updatePreviewEffects(settings.toJson()) },
+                onExportProject = { project, outputHeight, outputFps, bitrate ->
+                    val config = org.json.JSONObject()
+                        .put("projectId", project.id)
+                        .put("width", (outputHeight * project.width.toFloat() / project.height).toInt().coerceAtLeast(128))
+                        .put("height", outputHeight)
+                        .put("fps", outputFps)
+                        .put("bitrate", bitrate)
+                        .put("format", "mp4")
+                    exportTimeline(org.json.JSONArray().apply {
+                        project.clips.forEach { put(org.json.JSONObject(it.toString())) }
+                    }.toString(), config.toString())
+                }
             )
         }
     }
@@ -648,9 +702,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNativeEditor(project: Project) {
-        pendingEditorProject = project
+        pendingEditorProject = null
+        nativeEditorProject = projectRepository.load(project.id) ?: project
+        if (::root.isInitialized && ::playerView.isInitialized) {
+            (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
+        }
         nativeDestination = NativeDestination.EDITOR
-        flushPendingEditorProject()
+        nativeEditorProject?.let { project ->
+            val loaded = TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+                project.clips.forEach { clip -> put(org.json.JSONObject(clip.toString())) }
+            }.toString())
+            if (loaded) applyTimelineClipEffect(0)
+        }
     }
 
     private fun flushPendingEditorProject() {
@@ -666,11 +729,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun closeNativeEditor() {
-        if (webViewReady && ::webView.isInitialized) {
-            webView.evaluateJavascript("window.closeEditor && window.closeEditor();", null)
-        } else {
-            onLegacyEditorClosed()
+        if (::player.isInitialized) {
+            player.pause()
+            player.clearMediaItems()
+            player.setVideoEffects(emptyList())
         }
+        if (::playerView.isInitialized && ::root.isInitialized) {
+            (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
+            root.addView(playerView, FrameLayout.LayoutParams(1, 1))
+            playerView.visibility = android.view.View.GONE
+        }
+        nativeEditorProject = null
+        pendingEditorProject = null
+        nativeDestination = NativeDestination.HOME
+        refreshNativeState()
     }
 
     private fun onLegacyEditorClosed() {
@@ -706,11 +778,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updatePreviewEffects(settings: JSONObject) {
+        if (!::player.isInitialized) return
+        val wasPlaying = player.isPlaying || timelinePreviewWantsPlayback
+        val itemIndex = player.currentMediaItemIndex
+        val itemPosition = player.currentPosition.coerceAtLeast(0L)
+        val isInGap = timelinePreviewActive && previewGapEndMs != null
         try {
+            // Reconfigure the effect graph while paused, then restore the exact
+            // player item/position and playback intent. This avoids mutating the
+            // active frame-processing graph during a running playback callback.
+            player.pause()
             player.setVideoEffects(buildVideoEffects(settings))
+            if (!isInGap && itemIndex >= 0 && itemIndex < player.mediaItemCount) {
+                player.seekTo(itemIndex, itemPosition)
+            }
+            if (wasPlaying && !isInGap) player.play()
         } catch (_: Exception) {
-            // Keep playback alive if a device cannot initialize the effect pipeline.
+            // A device that cannot initialize an effect keeps the previous frame pipeline.
+            if (wasPlaying && !isInGap) {
+                try { player.play() } catch (_: Exception) {}
+            }
         }
+    }
+
+    private fun applyTimelineClipEffect(index: Int) {
+        val project = nativeEditorProject ?: return
+        val videoClips = project.clips.filter {
+            it.optString("track") == "video" &&
+                it.optString("mimeType").startsWith("video/") &&
+                it.optString("uri").isNotBlank()
+        }.sortedBy { it.optLong("startUs", 0L) }
+        val clip = videoClips.getOrNull(index) ?: return
+        val settings = effectRepository.load(project.id, clip.optString("id"))?.settings
+            ?: EffectSettings()
+        updatePreviewEffects(settings.toJson())
     }
 
     private fun updatePlayerBounds(x: Float, y: Float, width: Float, height: Float) {
@@ -869,6 +970,8 @@ class MainActivity : ComponentActivity() {
 
 
     private fun notifyExportProgress(progress: Int) {
+        nativeExportProgress = progress.coerceIn(0, 100)
+        nativeExportStatus = if (progress >= 100) "Finalizing export…" else "Exporting video…"
         if (!::webView.isInitialized) return
         webView.post {
             if (!isFinishing && !isDestroyed) {
@@ -881,6 +984,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun notifyExportSaving() {
+        nativeExportStatus = "Saving video to gallery…"
         if (!::webView.isInitialized) return
         webView.post {
             if (!isFinishing && !isDestroyed) {
@@ -893,6 +997,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun notifyExportFinished(success: Boolean, message: String) {
+        nativeExportProgress = -1
+        nativeExportStatus = message
+        runOnUiThread {
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+        }
         if (!::webView.isInitialized) return
         val json = JSONObject().put("success", success).put("message", message)
         webView.post {

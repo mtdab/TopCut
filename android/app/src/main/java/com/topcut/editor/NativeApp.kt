@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.topcut.editor.project.Project
 import com.topcut.editor.account.AccountProfile
 import com.topcut.editor.account.AccountProvider
+import com.topcut.editor.effects.EffectSettings
 
 enum class NativeDestination { HOME, PROJECTS, MEDIA, SETTINGS, EDITOR }
 data class ImportedMedia(val uri: String, val name: String, val mimeType: String, val size: Long, val durationMs: Long)
@@ -41,7 +42,18 @@ fun TopCutNativeApp(
     onDeleteProject: (Project) -> Unit, onImportMedia: () -> Unit,
     onCreateGuestWorkspace: (String) -> Unit, onSwitchAccount: (String) -> Unit,
     onGoogleSignInRequest: () -> Unit,
-    onClearCache: () -> Boolean, onCloseEditor: () -> Unit
+    onClearCache: () -> Boolean, onCloseEditor: () -> Unit,
+    editorProject: Project?, previewView: View,
+    previewPositionMs: Long, previewDurationMs: Long,
+    exportProgress: Int, exportStatus: String,
+    onSaveEditorProject: (Project) -> Boolean,
+    onPreviewTimeline: (Project) -> Boolean,
+    onTogglePreview: (Boolean) -> Unit,
+    onSeekPreview: (Long) -> Unit,
+    onLoadClipEffect: (String) -> EffectSettings,
+    onSaveClipEffect: (String, EffectSettings) -> Boolean,
+    onApplyPreviewEffect: (EffectSettings) -> Unit,
+    onExportProject: (Project, Int, Int, Int) -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
@@ -49,6 +61,23 @@ fun TopCutNativeApp(
         AndroidView(factory = { editorView }, modifier = Modifier.fillMaxSize())
         if (destination == NativeDestination.EDITOR) {
             BackHandler { onCloseEditor() }
+            val activeProject = editorProject
+            if (activeProject != null) {
+                NativeEditorScreen(
+                    project = activeProject, mediaItems = mediaItems, previewView = previewView,
+                    previewPositionMs = previewPositionMs, previewDurationMs = previewDurationMs,
+                    exportProgress = exportProgress, exportStatus = exportStatus,
+                    onBack = onCloseEditor, onImportMedia = onImportMedia,
+                    onSaveProject = onSaveEditorProject, onPreviewTimeline = onPreviewTimeline,
+                    onTogglePlayback = onTogglePreview, onSeek = onSeekPreview,
+                    onLoadEffect = onLoadClipEffect, onSaveEffect = onSaveClipEffect,
+                    onApplyEffect = onApplyPreviewEffect, onExport = onExportProject
+                )
+            } else {
+                Box(Modifier.fillMaxSize().background(Color(0xFF101116)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Blue)
+                }
+            }
         } else {
             BackHandler(enabled = destination != NativeDestination.HOME) {
                 onNavigate(NativeDestination.HOME)
