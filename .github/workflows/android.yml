@@ -21,7 +21,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure Firebase
+      - name: Configure and validate Firebase
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -31,16 +31,48 @@ jobs:
           fi
           printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
           python -m json.tool android/app/google-services.json > /dev/null
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
 
-      - name: Restore stable debug signing key when configured
+          config = json.loads(Path("android/app/google-services.json").read_text())
+          strings = Path("android/app/src/main/res/values/strings.xml").read_text()
+          match = re.search(r'<string name="topcut_web_client_id">([^<]+)</string>', strings)
+          if not match:
+              raise SystemExit("topcut_web_client_id is missing from strings.xml")
+          expected_web_client_id = match.group(1).strip()
+
+          android_info = config.get("client_info", {}).get("android_client_info", {})
+          package_name = android_info.get("package_name")
+          if package_name != "com.topcut.editor":
+              raise SystemExit(f"Firebase package mismatch: expected com.topcut.editor, got {package_name!r}")
+
+          clients = [
+              oauth.get("client_id")
+              for client in config.get("client", [])
+              for oauth in client.get("oauth_client", [])
+              if oauth.get("client_type") == 3
+          ]
+          if expected_web_client_id not in clients:
+              raise SystemExit("Firebase JSON does not contain the Web OAuth client ID configured in strings.xml")
+          print(f"Firebase package validated: {package_name}")
+          print(f"Firebase Web OAuth client validated: {expected_web_client_id}")
+          PY
+
+      - name: Restore required stable debug signing key
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-            chmod 600 "$HOME/.android/debug.keystore"
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Repository secret ANDROID_DEBUG_KEYSTORE_BASE64 is required for reproducible Google Sign-In builds."
+            exit 1
           fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          test -s "$HOME/.android/debug.keystore"
+          echo "Stable debug keystore restored."
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -56,6 +88,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Verify stable keystore certificate
+        id: signing
+        run: |
+          CERT_SHA1="$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha1sum | awk '{print toupper($1)}')"
+          if [ -z "$CERT_SHA1" ] || [ "${#CERT_SHA1}" -ne 40 ]; then
+            echo "::error::Could not calculate the stable debug keystore SHA-1 fingerprint."
+            exit 1
+          fi
+          echo "sha1=$CERT_SHA1" >> "$GITHUB_OUTPUT"
+          echo "Stable debug certificate SHA-1 (public): $CERT_SHA1"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -69,6 +112,27 @@ jobs:
 
       - name: Build APK
         run: ./gradlew :android:app:assembleDebug
+
+      - name: Verify APK signing certificate
+        env:
+          EXPECTED_SHA1: ${{ steps.signing.outputs.sha1 }}
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::Expected APK was not created: $APK"
+            exit 1
+          fi
+          SIGNER_OUTPUT="$( "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" )"
+          printf '%s\n' "$SIGNER_OUTPUT"
+          ACTUAL_SHA1="$(printf '%s\n' "$SIGNER_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-1 digest:/ {print toupper($2); exit}' | tr -d ':')"
+          EXPECTED_NORMALIZED="$(printf '%s' "$EXPECTED_SHA1" | tr -d ':')"
+          if [ -z "$ACTUAL_SHA1" ] || [ "$ACTUAL_SHA1" != "$EXPECTED_NORMALIZED" ]; then
+            echo "::error::APK signer SHA-1 does not match the stable debug keystore."
+            echo "::error::Expected: $EXPECTED_NORMALIZED"
+            echo "::error::Actual: ${ACTUAL_SHA1:-not found}"
+            exit 1
+          fi
+          echo "APK signing certificate matches the stable keystore."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
