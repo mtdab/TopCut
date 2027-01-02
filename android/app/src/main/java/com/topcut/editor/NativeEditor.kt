@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,8 @@ fun NativeEditorScreen(
     project: Project,
     mediaItems: List<ImportedMedia>,
     previewView: View,
+    previewPositionMs: Long,
+    previewDurationMs: Long,
     onBack: () -> Unit,
     onImportMedia: () -> Unit,
     onSaveProject: (Project) -> Boolean,
@@ -78,6 +81,9 @@ fun NativeEditorScreen(
     val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
     val selectedIsAudio = selectedClip?.optString("mimeType", "")?.startsWith("audio/") == true
+    LaunchedEffect(previewPositionMs, playing) {
+        if (playing) timeline = TimelineEngine.seek(timeline, previewPositionMs.coerceAtLeast(0L) * 1000L)
+    }
 
     fun persist(next: Project) {
         if (onSaveProject(next)) {
@@ -175,7 +181,7 @@ fun NativeEditorScreen(
         ) {
             Text(formatEditorTime(timeline.playheadUs), color = EditorText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text(formatEditorTime(timeline.durationUs), color = EditorMuted, fontSize = 11.sp)
+            Text(formatEditorTime(maxOf(timeline.durationUs, previewDurationMs * 1000L)), color = EditorMuted, fontSize = 11.sp)
             TextButton(onClick = { zoom = (zoom + 10f).coerceAtMost(110f) }) { Text("＋", color = EditorText) }
             TextButton(onClick = { zoom = (zoom - 10f).coerceAtLeast(12f) }) { Text("－", color = EditorText) }
         }
