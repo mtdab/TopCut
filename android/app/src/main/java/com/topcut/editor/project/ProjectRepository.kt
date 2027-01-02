@@ -93,6 +93,16 @@ class ProjectRepository(context: Context) {
                 put("id", "clip-" + UUID.randomUUID().toString())
             }
         }.toMutableList()
+        val clipIdMap = source.clips.zip(copiedClips).mapNotNull { (oldClip, newClip) ->
+            val oldId = oldClip.optString("id", "")
+            val newId = newClip.optString("id", "")
+            if (oldId.isNotBlank() && newId.isNotBlank()) oldId to newId else null
+        }.toMap()
+        copiedClips.forEachIndexed { index, copied ->
+            val rawParent = source.clips[index].opt("parentId")
+            val oldParent = rawParent?.takeUnless { it == JSONObject.NULL }?.toString()
+            copied.put("parentId", oldParent?.let { clipIdMap[it] } ?: JSONObject.NULL)
+        }
         val copy = source.copy(
             id = UUID.randomUUID().toString(),
             name = (source.name + " Copy").take(80),

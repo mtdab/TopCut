@@ -18,6 +18,7 @@ data class Project(
         clips.forEach { clipArray.put(it) }
 
         return JSONObject().apply {
+            put("schemaVersion", 2)
             put("id", id)
             put("name", name)
             put("createdAt", createdAt)

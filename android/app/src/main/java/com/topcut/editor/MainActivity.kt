@@ -32,6 +32,9 @@ import android.util.Base64
 import android.media.MediaMetadataRetriever
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
@@ -55,6 +58,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.topcut.editor.media.MediaRepository
 import com.topcut.editor.project.ProjectRepository
+import com.topcut.editor.project.EditorLayerJson
+import com.topcut.editor.project.EditorLayerRules
 import com.topcut.editor.effects.EffectRepository
 import com.topcut.editor.effects.EffectSettings
 import com.topcut.editor.effects.KeyframeTrack
@@ -806,6 +811,13 @@ class MainActivity : ComponentActivity() {
                         effectRepository.load(projectId, clipId)
                     } else null
                     val durationMs = durationUs / 1000L
+                    val audioSettings = clip.optJSONObject("audioSettings") ?: JSONObject()
+                    val muted = audioSettings.optBoolean("muted", false)
+                    val sourceHasVideo = clip.optString("mimeType", "").startsWith("video/")
+                    if (muted && (audioOnly || track == "audio" || !sourceHasVideo)) {
+                        trackCursorUs = startUs + durationUs
+                        continue
+                    }
                     val boundaries = mutableListOf(0L, durationMs)
                     if (savedEffect != null) {
                         savedEffect.keyframes.all().forEach { frame ->
@@ -838,6 +850,7 @@ class MainActivity : ComponentActivity() {
                         } else emptyList()
                         val editedBuilder = EditedMediaItem.Builder(media)
                             .setRemoveVideo(audioOnly || track == "audio")
+                            .setRemoveAudio(muted && !audioOnly)
                             .setEffects(Effects(emptyList(), videoEffects))
                         if (!audioOnly && isVideoSource) editedBuilder.setFrameRate(fps)
                         sequenceBuilder.addItem(editedBuilder.build())
@@ -1117,7 +1130,8 @@ class MainActivity : ComponentActivity() {
                 val seenIds = HashSet<String>()
 
                 for (index in 0 until incoming.length()) {
-                    val clip = incoming.optJSONObject(index) ?: return false
+                    val incomingClip = incoming.optJSONObject(index) ?: return false
+                    val clip = EditorLayerJson.normalizeClip(incomingClip)
                     val id = clip.optString("id")
                     val uri = clip.optString("uri")
                     val track = clip.optString("track")
@@ -1126,7 +1140,8 @@ class MainActivity : ComponentActivity() {
                     val durationUs = clip.optLong("durationUs", 0L)
                     val sourceDurationUs = clip.optLong("sourceDurationUs", 0L)
 
-                    if (id.isBlank() || uri.isBlank()) return false
+                    if (id.isBlank() || (track != "text" && uri.isBlank())) return false
+                    if (track == "text" && clip.optString("text").isBlank()) return false
                     if (!seenIds.add(id)) return false
                     if (track !in setOf("video", "video2", "audio", "text")) return false
                     if (!TimelineMath.isValidClipTiming(
@@ -1136,9 +1151,12 @@ class MainActivity : ComponentActivity() {
                             sourceDurationUs
                         )) return false
 
-                    clips.add(JSONObject(clip.toString()))
+                    clips.add(clip)
                 }
 
+                if (!EditorLayerRules.hasValidParentGraph(clips.map(EditorLayerJson::identity))) {
+                    return false
+                }
                 project.clips = clips
                 projectRepository.save(project)
                 true
@@ -1417,10 +1435,80 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun setPreviewTransform(
+            x: Float, y: Float, scaleX: Float, scaleY: Float,
+            rotation: Float, rotationX: Float, rotationY: Float, opacity: Float
+        ): Boolean {
+            val values = listOf(x, y, scaleX, scaleY, rotation, rotationX, rotationY, opacity)
+            if (values.any { !it.isFinite() }) return false
+            runOnUiThread {
+                val density = resources.displayMetrics.density
+                playerView.pivotX = playerView.width / 2f
+                playerView.pivotY = playerView.height / 2f
+                playerView.translationX = x.coerceIn(-10000f, 10000f) * density
+                playerView.translationY = y.coerceIn(-10000f, 10000f) * density
+                playerView.scaleX = scaleX.coerceIn(0.01f, 10f)
+                playerView.scaleY = scaleY.coerceIn(0.01f, 10f)
+                playerView.rotation = rotation.coerceIn(-3600f, 3600f)
+                playerView.rotationX = rotationX.coerceIn(-80f, 80f)
+                playerView.rotationY = rotationY.coerceIn(-80f, 80f)
+                playerView.alpha = opacity.coerceIn(0f, 1f)
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun setPreviewMask(type: String): Boolean {
+            val maskType = type.lowercase()
+            if (maskType !in setOf("none", "rectangle", "rounded", "ellipse")) return false
+            runOnUiThread {
+                playerView.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        when (maskType) {
+                            "rounded" -> outline.setRoundRect(
+                                0, 0, view.width, view.height,
+                                minOf(view.width, view.height) * 0.12f
+                            )
+                            "ellipse" -> outline.setOval(0, 0, view.width, view.height)
+                            else -> outline.setRect(0, 0, view.width, view.height)
+                        }
+                    }
+                }
+                playerView.clipToOutline = maskType != "none"
+                playerView.invalidateOutline()
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun clearTemporaryCache(): Boolean {
+            return try {
+                synchronized(thumbnailCache) { thumbnailCache.evictAll() }
+                if (activeExportTransformer == null && !exportSaving) {
+                    cacheDir.listFiles()
+                        ?.filter { it.isFile && it.name.startsWith("topcut_export_") }
+                        ?.forEach { it.delete() }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun hidePreview() {
             runOnUiThread {
                 player.pause()
                 player.clearMediaItems()
+                playerView.translationX = 0f
+                playerView.translationY = 0f
+                playerView.scaleX = 1f
+                playerView.scaleY = 1f
+                playerView.rotation = 0f
+                playerView.rotationX = 0f
+                playerView.rotationY = 0f
+                playerView.alpha = 1f
+                playerView.clipToOutline = false
                 clearPreviewGap()
                 timelinePreviewWantsPlayback = false
                 previewCurrentClipIndex = -1
