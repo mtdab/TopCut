@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,7 @@ import com.topcut.editor.timeline.*
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 
 private val EditorBg = Color(0xFF101116)
 private val EditorPanel = Color(0xFF1B1D25)
@@ -62,6 +64,7 @@ fun NativeEditorScreen(
     var zoom by remember { mutableFloatStateOf(42f) }
     var effect by remember(project.id) { mutableStateOf(EffectSettings()) }
     var textDialog by remember { mutableStateOf(false) }
+    var pendingTextAdd by remember { mutableStateOf<(String) -> Unit>({}) }
     var textValue by remember { mutableStateOf("Your text") }
     var exportDialog by remember { mutableStateOf(false) }
     var resolution by remember { mutableIntStateOf(1080) }
@@ -71,6 +74,7 @@ fun NativeEditorScreen(
     val selectedClip = working.clips.firstOrNull { it.optString("id") == selectedId }
     val durationUs = timeline.durationUs.coerceAtLeast(1L)
     val scale = zoom.coerceIn(12f, 110f)
+    val density = LocalDensity.current.density
     val selectedIsVideo = selectedClip?.optString("mimeType", "")?.startsWith("video/") == true
     val selectedIsAudio = selectedClip?.optString("mimeType", "")?.startsWith("audio/") == true
 
@@ -216,18 +220,19 @@ fun NativeEditorScreen(
                                             onApplyEffect(effect)
                                         }
                                         .pointerInput(clip.optString("id"), scale) {
+                                            var dragTotal = 0f
                                             detectDragGestures(onDragEnd = {
                                                 val fresh = timelineFromProject(working)
                                                 val existing = fresh.tracks.firstOrNull { t -> t.clips.any { it.id == clip.optString("id") } }
                                                 if (existing != null) {
-                                                    val deltaUs = (dragTotalPx / density * 1_000_000f / scale).roundToLong()
+                                                    val deltaUs = (dragTotal / density * 1_000_000f / scale).roundToLong()
                                                     val moved = TimelineEngine.moveClip(fresh, clip.optString("id"), existing.id, (clip.optLong("startUs") + deltaUs).coerceAtLeast(0L))
                                                     if (moved != null) applyTimeline(moved)
                                                 }
-                                                dragTotalPx = 0f
+                                                dragTotal = 0f
                                             }) { change, dragAmount ->
                                                 change.consume()
-                                                dragTotalPx += dragAmount.x
+                                                dragTotal += dragAmount.x
                                             }
                                         },
                                     contentAlignment = Alignment.CenterStart
@@ -268,15 +273,12 @@ fun NativeEditorScreen(
                 onAddText = { value ->
                     val start = timeline.durationUs
                     val clip = JSONObject().apply {
-                        put("id", "text-" + UUID.randomUUID().toString())
-                        put("name", value.take(48)); put("text", value)
+                        put("id", "text-" + UUID.randomUUID().toString()); put("name", value.take(48)); put("text", value)
                         put("uri", ""); put("mimeType", "text/plain"); put("track", "text")
-                        put("startUs", start); put("sourceStartUs", 0L)
-                        put("sourceDurationUs", 0L); put("durationUs", 3_000_000L)
-                        put("projectId", working.id); put("parentId", JSONObject.NULL)
+                        put("startUs", start); put("sourceStartUs", 0L); put("sourceDurationUs", 0L)
+                        put("durationUs", 3_000_000L); put("projectId", working.id); put("parentId", JSONObject.NULL)
                     }
-                    refreshPreview(working.deepCopy().apply { clips.add(clip) })
-                    selectedId = clip.optString("id")
+                    refreshPreview(working.deepCopy().apply { clips.add(clip) }); selectedId = clip.optString("id")
                     selectedTool = EditorTool.NONE
                 },
                 onSplit = {
@@ -302,7 +304,16 @@ fun NativeEditorScreen(
                         if (trimmed != null) applyTimeline(trimmed)
                     }
                 },
-                onAddTextRequest = { textDialog = true },
+                onAddTextRequest = { pendingTextAdd = { value ->
+                    val start = timeline.durationUs
+                    val clip = JSONObject().apply {
+                        put("id", "text-" + UUID.randomUUID().toString()); put("name", value.take(48)); put("text", value)
+                        put("uri", ""); put("mimeType", "text/plain"); put("track", "text")
+                        put("startUs", start); put("sourceStartUs", 0L); put("sourceDurationUs", 0L)
+                        put("durationUs", 3_000_000L); put("projectId", working.id); put("parentId", JSONObject.NULL)
+                    }
+                    refreshPreview(working.deepCopy().apply { clips.add(clip) }); selectedId = clip.optString("id")
+                }; textDialog = true },
                 onMessage = { message = it }
             )
         }
@@ -332,7 +343,7 @@ fun NativeEditorScreen(
         onDismissRequest = { textDialog = false },
         title = { Text("Tambah teks") },
         text = { OutlinedTextField(textValue, { textValue = it.take(120) }, label = { Text("Konten teks") }) },
-        confirmButton = { TextButton(onClick = { if (textValue.isNotBlank()) { selectedTool = EditorTool.TEXT; textDialog = false; /* panel owns the insertion callback */ } }) { Text("Simpan") } },
+        confirmButton = { TextButton(onClick = { if (textValue.isNotBlank()) { pendingTextAdd(textValue.trim()); textDialog = false } }) { Text("Simpan") } },
         dismissButton = { TextButton(onClick = { textDialog = false }) { Text("Batal") } }
     )
     if (exportDialog) AlertDialog(
@@ -359,7 +370,6 @@ fun NativeEditorScreen(
     )
 }
 
-private var dragTotalPx: Float = 0f
 
 @Composable
 private fun EditorToolPanel(
