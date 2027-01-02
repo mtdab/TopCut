@@ -21,6 +21,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run JavaScript timeline tests
+        run: node --test android/app/src/test-js/timeline-utils.test.js
+
       - name: Setup JDK
         uses: actions/setup-java@v4
         with:
@@ -34,6 +42,9 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Run Kotlin unit tests
+        run: ./gradlew :android:app:testDebugUnitTest
 
       - name: Build APK
         run: ./gradlew :android:app:assembleDebug

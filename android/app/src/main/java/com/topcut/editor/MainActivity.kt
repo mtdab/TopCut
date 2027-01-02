@@ -57,6 +57,7 @@ import com.topcut.editor.effects.EffectRepository
 import com.topcut.editor.effects.EffectSettings
 import com.topcut.editor.effects.KeyframeTrack
 import com.topcut.editor.effects.ClipEffect
+import com.topcut.editor.timeline.TimelineMath
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var previewPosition = 0L
     private var timelinePreviewActive = false
     private var previewClipDurationsMs: List<Long> = emptyList()
+    private var previewClipStartsMs: List<Long> = emptyList()
     private var activeExportTransformer: Transformer? = null
     private var activeExportOutput: File? = null
     @Volatile private var exportSaving = false
@@ -109,14 +111,20 @@ class MainActivity : ComponentActivity() {
             if (::player.isInitialized) {
                 try {
                     if (timelinePreviewActive &&
-                        previewClipDurationsMs.isNotEmpty()) {
+                        previewClipDurationsMs.isNotEmpty() &&
+                        previewClipStartsMs.size == previewClipDurationsMs.size) {
                         val index = player.currentMediaItemIndex.coerceIn(
                             0, previewClipDurationsMs.lastIndex
                         )
-                        previewPosition =
-                            previewClipDurationsMs.take(index).sum() +
+                        previewPosition = TimelineMath.timelinePositionForPlayer(
+                            previewClipStartsMs,
+                            previewClipDurationsMs,
+                            index,
                             player.currentPosition.coerceAtLeast(0L)
-                        previewDuration = previewClipDurationsMs.sum()
+                        )
+                        previewDuration = previewClipStartsMs.indices.maxOfOrNull {
+                            previewClipStartsMs[it] + previewClipDurationsMs[it]
+                        } ?: 0L
                     } else {
                         previewPosition = player.currentPosition.coerceAtLeast(0L)
                         previewDuration =
@@ -998,17 +1006,27 @@ class MainActivity : ComponentActivity() {
                 val project = projectRepository.load(projectId) ?: return false
                 val incoming = JSONArray(clipsJson)
                 val clips = mutableListOf<JSONObject>()
+                val seenIds = HashSet<String>()
 
                 for (index in 0 until incoming.length()) {
-                    val clip = incoming.optJSONObject(index) ?: continue
+                    val clip = incoming.optJSONObject(index) ?: return false
                     val id = clip.optString("id")
                     val uri = clip.optString("uri")
                     val track = clip.optString("track")
-                    val duration = clip.optLong("durationUs", 0L)
+                    val startUs = clip.optLong("startUs", 0L)
+                    val sourceStartUs = clip.optLong("sourceStartUs", 0L)
+                    val durationUs = clip.optLong("durationUs", 0L)
+                    val sourceDurationUs = clip.optLong("sourceDurationUs", 0L)
 
-                    if (id.isBlank() || uri.isBlank()) continue
-                    if (track !in setOf("video", "video2", "audio", "text")) continue
-                    if (duration <= 0L) continue
+                    if (id.isBlank() || uri.isBlank()) return false
+                    if (!seenIds.add(id)) return false
+                    if (track !in setOf("video", "video2", "audio", "text")) return false
+                    if (!TimelineMath.isValidClipTiming(
+                            startUs,
+                            sourceStartUs,
+                            durationUs,
+                            sourceDurationUs
+                        )) return false
 
                     clips.add(JSONObject(clip.toString()))
                 }
@@ -1122,6 +1140,7 @@ class MainActivity : ComponentActivity() {
                     if (!clip.optString("mimeType").startsWith("video/")) continue
                     if (clip.optString("uri").isBlank()) continue
                     if (clip.optLong("durationUs", 0L) <= 0L) continue
+                    if (clip.optLong("startUs", 0L) < 0L) continue
                     clips.add(JSONObject(clip.toString()))
                 }
 
@@ -1129,6 +1148,7 @@ class MainActivity : ComponentActivity() {
                 if (clips.isEmpty()) return false
 
                 val items = mutableListOf<MediaItem>()
+                val starts = mutableListOf<Long>()
                 val durations = mutableListOf<Long>()
 
                 clips.forEach { clip ->
@@ -1136,6 +1156,8 @@ class MainActivity : ComponentActivity() {
                         (clip.optLong("sourceStartUs", 0L) / 1000L).coerceAtLeast(0L)
                     val durationMs =
                         (clip.optLong("durationUs", 0L) / 1000L).coerceAtLeast(1L)
+                    val timelineStartMs =
+                        (clip.optLong("startUs", 0L) / 1000L).coerceAtLeast(0L)
 
                     val clipping = MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(sourceStartMs)
@@ -1148,22 +1170,28 @@ class MainActivity : ComponentActivity() {
                             .setClippingConfiguration(clipping)
                             .build()
                     )
+                    starts.add(timelineStartMs)
                     durations.add(durationMs)
                 }
 
                 runOnUiThread {
                     try {
                         timelinePreviewActive = true
+                        previewClipStartsMs = starts
                         previewClipDurationsMs = durations
-                        previewDuration = durations.sum()
-                        previewPosition = 0L
+                        previewDuration = starts.indices.maxOfOrNull {
+                            starts[it] + durations[it]
+                        } ?: 0L
+                        previewPosition = starts.firstOrNull() ?: 0L
                         playerView.visibility = android.view.View.VISIBLE
                         player.setMediaItems(items, 0, 0L)
                         player.prepare()
                         player.playWhenReady = false
                     } catch (_: Exception) {
                         timelinePreviewActive = false
+                        previewClipStartsMs = emptyList()
                         previewClipDurationsMs = emptyList()
+                previewClipStartsMs = emptyList()
                     }
                 }
                 true
@@ -1175,22 +1203,20 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun seekTimelinePreview(positionMs: Long) {
             runOnUiThread {
-                if (!timelinePreviewActive || previewClipDurationsMs.isEmpty()) {
+                if (!timelinePreviewActive ||
+                    previewClipDurationsMs.isEmpty() ||
+                    previewClipStartsMs.size != previewClipDurationsMs.size) {
                     return@runOnUiThread
                 }
 
-                var remaining = positionMs.coerceAtLeast(0L)
-                val total = previewClipDurationsMs.sum()
-                remaining = remaining.coerceAtMost((total - 1L).coerceAtLeast(0L))
+                val target = TimelineMath.seekTarget(
+                    previewClipStartsMs,
+                    previewClipDurationsMs,
+                    positionMs
+                ) ?: return@runOnUiThread
 
-                var index = 0
-                while (index < previewClipDurationsMs.lastIndex &&
-                    remaining >= previewClipDurationsMs[index]) {
-                    remaining -= previewClipDurationsMs[index]
-                    index++
-                }
-
-                player.seekTo(index, remaining)
+                previewPosition = target.timelinePositionMs
+                player.seekTo(target.clipIndex, target.clipPositionMs)
             }
         }
 
@@ -1200,6 +1226,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     timelinePreviewActive = false
                     previewClipDurationsMs = emptyList()
+                previewClipStartsMs = emptyList()
                     playerView.visibility = android.view.View.VISIBLE
                     player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
                     player.prepare()
@@ -1243,6 +1270,7 @@ class MainActivity : ComponentActivity() {
                 player.clearMediaItems()
                 timelinePreviewActive = false
                 previewClipDurationsMs = emptyList()
+                previewClipStartsMs = emptyList()
                 previewPosition = 0L
                 previewDuration = 0L
                 playerView.visibility = android.view.View.GONE
@@ -1310,6 +1338,25 @@ class MainActivity : ComponentActivity() {
         fun copyClipEffect(projectId: String, sourceClipId: String, targetClipId: String): Boolean {
             return try {
                 effectRepository.copyClip(projectId, sourceClipId, targetClipId)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun splitClipEffect(
+            projectId: String,
+            sourceClipId: String,
+            targetClipId: String,
+            splitAtMs: Long
+        ): Boolean {
+            return try {
+                effectRepository.splitClip(
+                    projectId,
+                    sourceClipId,
+                    targetClipId,
+                    splitAtMs
+                )
             } catch (_: Exception) {
                 false
             }

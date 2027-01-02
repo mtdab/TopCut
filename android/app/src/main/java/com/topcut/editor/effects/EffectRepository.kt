@@ -80,6 +80,69 @@ class EffectRepository(context: Context) {
     }
 
     @Synchronized
+    fun splitClip(
+        projectId: String,
+        sourceClipId: String,
+        targetClipId: String,
+        splitAtMs: Long
+    ): Boolean {
+        if (splitAtMs < 0L) return false
+        val source = load(projectId, sourceClipId) ?: return true
+        val frames = source.keyframes.all()
+        if (frames.isEmpty()) {
+            return save(projectId, ClipEffect(targetClipId, source.settings))
+        }
+
+        val properties = frames.map { it.property }.distinct()
+        val firstTrack = KeyframeTrack()
+        val secondTrack = KeyframeTrack()
+
+        properties.forEach { property ->
+            val fallback = when (property) {
+                "brightness" -> source.settings.brightness
+                "contrast" -> source.settings.contrast
+                "saturation" -> source.settings.saturation
+                "temperature" -> source.settings.temperature
+                "tint" -> source.settings.tint
+                else -> 0f
+            }
+            val boundaryValue = source.keyframes.valueAt(
+                property,
+                splitAtMs,
+                fallback
+            )
+
+            frames.filter {
+                it.property == property && it.timeMs < splitAtMs
+            }.forEach(firstTrack::add)
+            firstTrack.add(Keyframe(splitAtMs, property, boundaryValue))
+
+            secondTrack.add(Keyframe(0L, property, boundaryValue))
+            frames.filter {
+                it.property == property && it.timeMs > splitAtMs
+            }.forEach { frame ->
+                secondTrack.add(
+                    Keyframe(
+                        frame.timeMs - splitAtMs,
+                        frame.property,
+                        frame.value
+                    )
+                )
+            }
+        }
+
+        val firstEffect = ClipEffect(sourceClipId, source.settings, firstTrack)
+        val secondEffect = ClipEffect(targetClipId, source.settings, secondTrack)
+
+        if (!save(projectId, secondEffect)) return false
+        if (!save(projectId, firstEffect)) {
+            delete(projectId, targetClipId)
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
     fun delete(projectId: String, clipId: String): Boolean {
         return preferences.edit().remove(scopedKey(projectId, clipId)).commit()
     }
