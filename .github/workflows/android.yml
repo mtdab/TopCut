@@ -43,20 +43,25 @@ jobs:
               raise SystemExit("topcut_web_client_id is missing from strings.xml")
           expected_web_client_id = match.group(1).strip()
 
-          android_info = config.get("client_info", {}).get("android_client_info", {})
-          package_name = android_info.get("package_name")
-          if package_name != "com.topcut.editor":
-              raise SystemExit(f"Firebase package mismatch: expected com.topcut.editor, got {package_name!r}")
+          firebase_clients = config.get("client", [])
+          matching_packages = [
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in firebase_clients
+          ]
+          if "com.topcut.editor" not in matching_packages:
+              raise SystemExit(
+                  "Firebase JSON does not contain an Android client for package com.topcut.editor"
+              )
 
           clients = [
               oauth.get("client_id")
-              for client in config.get("client", [])
+              for client in firebase_clients
               for oauth in client.get("oauth_client", [])
               if oauth.get("client_type") == 3
           ]
           if expected_web_client_id not in clients:
               raise SystemExit("Firebase JSON does not contain the Web OAuth client ID configured in strings.xml")
-          print(f"Firebase package validated: {package_name}")
+          print("Firebase Android package validated: com.topcut.editor")
           print(f"Firebase Web OAuth client validated: {expected_web_client_id}")
           PY
 
