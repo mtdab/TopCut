@@ -45,6 +45,7 @@ fun TopCutNativeApp(
     onClearCache: () -> Boolean, onCloseEditor: () -> Unit,
     editorProject: Project?, previewView: View,
     previewPositionMs: Long, previewDurationMs: Long,
+    exportProgress: Int, exportStatus: String,
     onSaveEditorProject: (Project) -> Boolean,
     onPreviewTimeline: (Project) -> Boolean,
     onTogglePreview: (Boolean) -> Unit,
@@ -65,6 +66,7 @@ fun TopCutNativeApp(
                 NativeEditorScreen(
                     project = activeProject, mediaItems = mediaItems, previewView = previewView,
                     previewPositionMs = previewPositionMs, previewDurationMs = previewDurationMs,
+                    exportProgress = exportProgress, exportStatus = exportStatus,
                     onBack = onCloseEditor, onImportMedia = onImportMedia,
                     onSaveProject = onSaveEditorProject, onPreviewTimeline = onPreviewTimeline,
                     onTogglePlayback = onTogglePreview, onSeek = onSeekPreview,
