@@ -10,6 +10,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ProgressHolder
 import android.os.Looper
 import android.os.Handler
+import java.util.concurrent.CountDownLatch
 import java.io.FileInputStream
 import java.io.File
 import androidx.media3.transformer.Transformer
@@ -1219,10 +1220,24 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun startExport(clipsJson: String, configJson: String): Boolean {
+            val result = java.util.concurrent.atomic.AtomicBoolean(false)
+            val completed = java.util.concurrent.CountDownLatch(1)
+
+            runOnUiThread {
+                try {
+                    result.set(exportTimeline(clipsJson, configJson))
+                } catch (_: Exception) {
+                    result.set(false)
+                } finally {
+                    completed.countDown()
+                }
+            }
+
             return try {
-                runOnUiThread { exportTimeline(clipsJson, configJson) }
-                true
-            } catch (_: Exception) {
+                completed.await()
+                result.get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
                 false
             }
         }
