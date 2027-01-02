@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private var nativeAccounts by mutableStateOf<List<AccountProfile>>(listOf(AccountProfile.legacyGuest()))
     private var nativeDestination by mutableStateOf(NativeDestination.HOME)
     private var pendingEditorProject: Project? = null
+    private var nativeEditorProject by mutableStateOf<Project?>(null)
     private var webViewReady = false
     private var googleSignInInProgress = false
 
@@ -444,7 +445,47 @@ class MainActivity : ComponentActivity() {
                 },
                 onGoogleSignInRequest = { requestGoogleSignIn() },
                 onClearCache = { TopCutBridge().clearTemporaryCache() },
-                onCloseEditor = { closeNativeEditor() }
+                onCloseEditor = { closeNativeEditor() },
+                editorProject = nativeEditorProject,
+                previewView = playerView,
+                onSaveEditorProject = { project ->
+                    try {
+                        projectRepository.save(project)
+                        nativeEditorProject = project
+                        refreshNativeState()
+                        true
+                    } catch (_: Exception) { false }
+                },
+                onPreviewTimeline = { project ->
+                    TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+                        project.clips.forEach { put(org.json.JSONObject(it.toString())) }
+                    }.toString())
+                },
+                onTogglePreview = { shouldPlay ->
+                    if (shouldPlay) player.play() else player.pause()
+                },
+                onSeekPreview = { positionMs -> TopCutBridge().seekTimelinePreview(positionMs) },
+                onLoadClipEffect = { clipId ->
+                    effectRepository.load(nativeEditorProject?.id.orEmpty(), clipId)?.settings ?: EffectSettings()
+                },
+                onSaveClipEffect = { clipId, settings ->
+                    val projectId = nativeEditorProject?.id.orEmpty()
+                    val old = effectRepository.load(projectId, clipId)
+                    effectRepository.save(projectId, ClipEffect(clipId, settings, old?.keyframes ?: KeyframeTrack()))
+                },
+                onApplyPreviewEffect = { settings -> updatePreviewEffects(settings.toJson()) },
+                onExportProject = { project, outputHeight, outputFps, bitrate ->
+                    val config = org.json.JSONObject()
+                        .put("projectId", project.id)
+                        .put("width", (outputHeight * project.width.toFloat() / project.height).toInt().coerceAtLeast(128))
+                        .put("height", outputHeight)
+                        .put("fps", outputFps)
+                        .put("bitrate", bitrate)
+                        .put("format", "mp4")
+                    exportTimeline(org.json.JSONArray().apply {
+                        project.clips.forEach { put(org.json.JSONObject(it.toString())) }
+                    }.toString(), config.toString())
+                }
             )
         }
     }
@@ -648,9 +689,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNativeEditor(project: Project) {
-        pendingEditorProject = project
+        pendingEditorProject = null
+        nativeEditorProject = projectRepository.load(project.id) ?: project
+        if (::root.isInitialized && ::playerView.isInitialized) {
+            (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
+        }
         nativeDestination = NativeDestination.EDITOR
-        flushPendingEditorProject()
+        nativeEditorProject?.let { TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+            it.clips.forEach { clip -> put(org.json.JSONObject(clip.toString())) }
+        }.toString()) }
     }
 
     private fun flushPendingEditorProject() {
@@ -666,11 +713,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun closeNativeEditor() {
-        if (webViewReady && ::webView.isInitialized) {
-            webView.evaluateJavascript("window.closeEditor && window.closeEditor();", null)
-        } else {
-            onLegacyEditorClosed()
+        if (::player.isInitialized) {
+            player.pause()
+            player.clearMediaItems()
+            player.setVideoEffects(emptyList())
         }
+        if (::playerView.isInitialized && ::root.isInitialized) {
+            (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
+            root.addView(playerView, FrameLayout.LayoutParams(1, 1))
+            playerView.visibility = android.view.View.GONE
+        }
+        nativeEditorProject = null
+        pendingEditorProject = null
+        nativeDestination = NativeDestination.HOME
+        refreshNativeState()
     }
 
     private fun onLegacyEditorClosed() {
