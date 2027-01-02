@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ProgressHolder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Handler
 import java.util.concurrent.CountDownLatch
 import java.io.FileInputStream
@@ -42,6 +43,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.effect.HslAdjustment
@@ -57,6 +59,7 @@ import com.topcut.editor.effects.EffectRepository
 import com.topcut.editor.effects.EffectSettings
 import com.topcut.editor.effects.KeyframeTrack
 import com.topcut.editor.effects.ClipEffect
+import com.topcut.editor.timeline.TimelineMath
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -80,6 +83,13 @@ class MainActivity : ComponentActivity() {
     @Volatile private var previewPosition = 0L
     private var timelinePreviewActive = false
     private var previewClipDurationsMs: List<Long> = emptyList()
+    private var previewClipStartsMs: List<Long> = emptyList()
+    private var previewCurrentClipIndex = -1
+    private var previewGapEndMs: Long? = null
+    private var previewGapStartPositionMs = 0L
+    private var previewGapStartedElapsedMs = 0L
+    private var previewGapRunnable: Runnable? = null
+    private var timelinePreviewWantsPlayback = false
     private var activeExportTransformer: Transformer? = null
     private var activeExportOutput: File? = null
     @Volatile private var exportSaving = false
@@ -109,14 +119,31 @@ class MainActivity : ComponentActivity() {
             if (::player.isInitialized) {
                 try {
                     if (timelinePreviewActive &&
-                        previewClipDurationsMs.isNotEmpty()) {
-                        val index = player.currentMediaItemIndex.coerceIn(
-                            0, previewClipDurationsMs.lastIndex
-                        )
-                        previewPosition =
-                            previewClipDurationsMs.take(index).sum() +
-                            player.currentPosition.coerceAtLeast(0L)
-                        previewDuration = previewClipDurationsMs.sum()
+                        previewClipDurationsMs.isNotEmpty() &&
+                        previewClipStartsMs.size == previewClipDurationsMs.size) {
+                        previewDuration = previewClipStartsMs.indices.maxOfOrNull {
+                            previewClipStartsMs[it] + previewClipDurationsMs[it]
+                        } ?: 0L
+
+                        val gapEnd = previewGapEndMs
+                        if (gapEnd != null) {
+                            if (timelinePreviewWantsPlayback) {
+                                val elapsed = (SystemClock.elapsedRealtime() -
+                                    previewGapStartedElapsedMs).coerceAtLeast(0L)
+                                previewPosition = (previewGapStartPositionMs + elapsed)
+                                    .coerceAtMost(gapEnd)
+                            }
+                        } else {
+                            val index = player.currentMediaItemIndex.coerceIn(
+                                0, previewClipDurationsMs.lastIndex
+                            )
+                            previewPosition = TimelineMath.timelinePositionForPlayer(
+                                previewClipStartsMs,
+                                previewClipDurationsMs,
+                                index,
+                                player.currentPosition.coerceAtLeast(0L)
+                            )
+                        }
                     } else {
                         previewPosition = player.currentPosition.coerceAtLeast(0L)
                         previewDuration =
@@ -126,6 +153,48 @@ class MainActivity : ComponentActivity() {
             }
             exportProgressHandler.postDelayed(this, 100L)
         }
+    }
+
+    private fun clearPreviewGap() {
+        previewGapRunnable?.let(exportProgressHandler::removeCallbacks)
+        previewGapRunnable = null
+        previewGapEndMs = null
+    }
+
+    private fun schedulePreviewGapResume() {
+        val gapEnd = previewGapEndMs ?: return
+        previewGapRunnable?.let(exportProgressHandler::removeCallbacks)
+
+        val remainingMs = (gapEnd - previewPosition).coerceAtLeast(0L)
+        previewGapStartPositionMs = previewPosition
+        previewGapStartedElapsedMs = SystemClock.elapsedRealtime()
+
+        val task = Runnable {
+            if (!timelinePreviewActive || previewGapEndMs != gapEnd) {
+                return@Runnable
+            }
+            previewPosition = gapEnd
+            previewGapEndMs = null
+            previewGapRunnable = null
+            playerView.visibility = android.view.View.VISIBLE
+            if (timelinePreviewWantsPlayback) player.play()
+        }
+        previewGapRunnable = task
+        exportProgressHandler.postDelayed(task, remainingMs)
+    }
+
+    private fun beginPreviewGap(
+        gapStartMs: Long,
+        gapEndMs: Long,
+        positionMs: Long,
+        shouldResume: Boolean
+    ) {
+        clearPreviewGap()
+        previewGapEndMs = gapEndMs
+        previewPosition = positionMs.coerceIn(gapStartMs, gapEndMs)
+        timelinePreviewWantsPlayback = shouldResume
+        playerView.visibility = android.view.View.GONE
+        if (shouldResume) schedulePreviewGapResume()
     }
 
     companion object {
@@ -178,6 +247,52 @@ class MainActivity : ComponentActivity() {
 
         player = ExoPlayer.Builder(this).build()
         player.setVideoEffects(emptyList())
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(
+                mediaItem: MediaItem?,
+                reason: Int
+            ) {
+                if (!timelinePreviewActive ||
+                    reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+
+                val nextIndex = player.currentMediaItemIndex
+                val previousIndex = previewCurrentClipIndex
+                if (nextIndex < 0 || previousIndex < 0 ||
+                    nextIndex <= previousIndex ||
+                    nextIndex >= previewClipStartsMs.size) {
+                    previewCurrentClipIndex = nextIndex
+                    return
+                }
+
+                val previousEnd = previewClipStartsMs[previousIndex] +
+                    previewClipDurationsMs[previousIndex]
+                val nextStart = previewClipStartsMs[nextIndex]
+                previewCurrentClipIndex = nextIndex
+
+                if (nextStart > previousEnd) {
+                    player.pause()
+                    beginPreviewGap(
+                        previousEnd,
+                        nextStart,
+                        previousEnd,
+                        shouldResume = true
+                    )
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED &&
+                    timelinePreviewActive &&
+                    previewClipStartsMs.isNotEmpty() &&
+                    previewClipStartsMs.size == previewClipDurationsMs.size) {
+                    val last = previewClipStartsMs.lastIndex
+                    previewPosition = previewClipStartsMs[last] +
+                        previewClipDurationsMs[last]
+                    timelinePreviewWantsPlayback = false
+                    clearPreviewGap()
+                }
+            }
+        })
         exportProgressHandler.post(previewCacheRunnable)
         playerView = PlayerView(this).apply {
             player = this@MainActivity.player
@@ -277,7 +392,8 @@ class MainActivity : ComponentActivity() {
         val w = (width * density).toInt()
         val h = (height * density).toInt()
 
-        if (w <= 0 || h <= 0) {
+        if (w <= 0 || h <= 0 ||
+            (timelinePreviewActive && previewGapEndMs != null)) {
             playerView.visibility = android.view.View.GONE
             return
         }
@@ -998,17 +1114,27 @@ class MainActivity : ComponentActivity() {
                 val project = projectRepository.load(projectId) ?: return false
                 val incoming = JSONArray(clipsJson)
                 val clips = mutableListOf<JSONObject>()
+                val seenIds = HashSet<String>()
 
                 for (index in 0 until incoming.length()) {
-                    val clip = incoming.optJSONObject(index) ?: continue
+                    val clip = incoming.optJSONObject(index) ?: return false
                     val id = clip.optString("id")
                     val uri = clip.optString("uri")
                     val track = clip.optString("track")
-                    val duration = clip.optLong("durationUs", 0L)
+                    val startUs = clip.optLong("startUs", 0L)
+                    val sourceStartUs = clip.optLong("sourceStartUs", 0L)
+                    val durationUs = clip.optLong("durationUs", 0L)
+                    val sourceDurationUs = clip.optLong("sourceDurationUs", 0L)
 
-                    if (id.isBlank() || uri.isBlank()) continue
-                    if (track !in setOf("video", "video2", "audio", "text")) continue
-                    if (duration <= 0L) continue
+                    if (id.isBlank() || uri.isBlank()) return false
+                    if (!seenIds.add(id)) return false
+                    if (track !in setOf("video", "video2", "audio", "text")) return false
+                    if (!TimelineMath.isValidClipTiming(
+                            startUs,
+                            sourceStartUs,
+                            durationUs,
+                            sourceDurationUs
+                        )) return false
 
                     clips.add(JSONObject(clip.toString()))
                 }
@@ -1122,6 +1248,7 @@ class MainActivity : ComponentActivity() {
                     if (!clip.optString("mimeType").startsWith("video/")) continue
                     if (clip.optString("uri").isBlank()) continue
                     if (clip.optLong("durationUs", 0L) <= 0L) continue
+                    if (clip.optLong("startUs", 0L) < 0L) continue
                     clips.add(JSONObject(clip.toString()))
                 }
 
@@ -1129,6 +1256,7 @@ class MainActivity : ComponentActivity() {
                 if (clips.isEmpty()) return false
 
                 val items = mutableListOf<MediaItem>()
+                val starts = mutableListOf<Long>()
                 val durations = mutableListOf<Long>()
 
                 clips.forEach { clip ->
@@ -1136,6 +1264,8 @@ class MainActivity : ComponentActivity() {
                         (clip.optLong("sourceStartUs", 0L) / 1000L).coerceAtLeast(0L)
                     val durationMs =
                         (clip.optLong("durationUs", 0L) / 1000L).coerceAtLeast(1L)
+                    val timelineStartMs =
+                        (clip.optLong("startUs", 0L) / 1000L).coerceAtLeast(0L)
 
                     val clipping = MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(sourceStartMs)
@@ -1148,21 +1278,31 @@ class MainActivity : ComponentActivity() {
                             .setClippingConfiguration(clipping)
                             .build()
                     )
+                    starts.add(timelineStartMs)
                     durations.add(durationMs)
                 }
 
                 runOnUiThread {
                     try {
+                        clearPreviewGap()
                         timelinePreviewActive = true
+                        timelinePreviewWantsPlayback = false
+                        previewCurrentClipIndex = 0
+                        previewClipStartsMs = starts
                         previewClipDurationsMs = durations
-                        previewDuration = durations.sum()
-                        previewPosition = 0L
+                        previewDuration = starts.indices.maxOfOrNull {
+                            starts[it] + durations[it]
+                        } ?: 0L
+                        previewPosition = starts.firstOrNull() ?: 0L
                         playerView.visibility = android.view.View.VISIBLE
                         player.setMediaItems(items, 0, 0L)
                         player.prepare()
                         player.playWhenReady = false
                     } catch (_: Exception) {
                         timelinePreviewActive = false
+                        clearPreviewGap()
+                        previewCurrentClipIndex = -1
+                        previewClipStartsMs = emptyList()
                         previewClipDurationsMs = emptyList()
                     }
                 }
@@ -1175,22 +1315,38 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun seekTimelinePreview(positionMs: Long) {
             runOnUiThread {
-                if (!timelinePreviewActive || previewClipDurationsMs.isEmpty()) {
+                if (!timelinePreviewActive ||
+                    previewClipDurationsMs.isEmpty() ||
+                    previewClipStartsMs.size != previewClipDurationsMs.size) {
                     return@runOnUiThread
                 }
 
-                var remaining = positionMs.coerceAtLeast(0L)
-                val total = previewClipDurationsMs.sum()
-                remaining = remaining.coerceAtMost((total - 1L).coerceAtLeast(0L))
+                val shouldResume = timelinePreviewWantsPlayback || player.playWhenReady
+                val target = TimelineMath.seekTarget(
+                    previewClipStartsMs,
+                    previewClipDurationsMs,
+                    positionMs
+                ) ?: return@runOnUiThread
 
-                var index = 0
-                while (index < previewClipDurationsMs.lastIndex &&
-                    remaining >= previewClipDurationsMs[index]) {
-                    remaining -= previewClipDurationsMs[index]
-                    index++
+                if (target.isGap) {
+                    previewCurrentClipIndex = target.clipIndex
+                    player.seekTo(target.clipIndex, 0L)
+                    player.pause()
+                    beginPreviewGap(
+                        target.gapStartMs ?: 0L,
+                        target.gapEndMs ?: target.timelinePositionMs,
+                        target.timelinePositionMs,
+                        shouldResume
+                    )
+                } else {
+                    clearPreviewGap()
+                    timelinePreviewWantsPlayback = shouldResume
+                    previewCurrentClipIndex = target.clipIndex
+                    previewPosition = target.timelinePositionMs
+                    playerView.visibility = android.view.View.VISIBLE
+                    player.seekTo(target.clipIndex, target.clipPositionMs)
+                    if (shouldResume) player.play()
                 }
-
-                player.seekTo(index, remaining)
             }
         }
 
@@ -1198,8 +1354,12 @@ class MainActivity : ComponentActivity() {
         fun loadPreview(uri: String) {
             runOnUiThread {
                 try {
+                    clearPreviewGap()
+                    timelinePreviewWantsPlayback = false
+                    previewCurrentClipIndex = -1
                     timelinePreviewActive = false
                     previewClipDurationsMs = emptyList()
+                    previewClipStartsMs = emptyList()
                     playerView.visibility = android.view.View.VISIBLE
                     player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
                     player.prepare()
@@ -1212,12 +1372,32 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun playPreview() {
-            runOnUiThread { player.play() }
+            runOnUiThread {
+                if (timelinePreviewActive && previewGapEndMs != null) {
+                    timelinePreviewWantsPlayback = true
+                    schedulePreviewGapResume()
+                } else {
+                    if (timelinePreviewActive) timelinePreviewWantsPlayback = true
+                    player.play()
+                }
+            }
         }
 
         @JavascriptInterface
         fun pausePreview() {
-            runOnUiThread { player.pause() }
+            runOnUiThread {
+                timelinePreviewWantsPlayback = false
+                val gapEnd = previewGapEndMs
+                if (gapEnd != null && previewGapRunnable != null) {
+                    val elapsed = (SystemClock.elapsedRealtime() -
+                        previewGapStartedElapsedMs).coerceAtLeast(0L)
+                    previewPosition = (previewGapStartPositionMs + elapsed)
+                        .coerceAtMost(gapEnd)
+                    previewGapRunnable?.let(exportProgressHandler::removeCallbacks)
+                    previewGapRunnable = null
+                }
+                player.pause()
+            }
         }
 
         @JavascriptInterface
@@ -1241,8 +1421,12 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 player.pause()
                 player.clearMediaItems()
+                clearPreviewGap()
+                timelinePreviewWantsPlayback = false
+                previewCurrentClipIndex = -1
                 timelinePreviewActive = false
                 previewClipDurationsMs = emptyList()
+                previewClipStartsMs = emptyList()
                 previewPosition = 0L
                 previewDuration = 0L
                 playerView.visibility = android.view.View.GONE
@@ -1310,6 +1494,25 @@ class MainActivity : ComponentActivity() {
         fun copyClipEffect(projectId: String, sourceClipId: String, targetClipId: String): Boolean {
             return try {
                 effectRepository.copyClip(projectId, sourceClipId, targetClipId)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun splitClipEffect(
+            projectId: String,
+            sourceClipId: String,
+            targetClipId: String,
+            splitAtMs: Long
+        ): Boolean {
+            return try {
+                effectRepository.splitClip(
+                    projectId,
+                    sourceClipId,
+                    targetClipId,
+                    splitAtMs
+                )
             } catch (_: Exception) {
                 false
             }
@@ -1389,6 +1592,7 @@ class MainActivity : ComponentActivity() {
         activityDestroyed = true
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         exportProgressHandler.removeCallbacks(previewCacheRunnable)
+        clearPreviewGap()
 
         // Once rendering has completed, the background MediaStore copy owns
         // the temporary output. Do not cancel or delete it during Activity teardown.

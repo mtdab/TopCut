@@ -289,6 +289,7 @@ border:1px solid #555;background:#333;color:#fff;font-size:11px}
 
 </main>
 
+<script src="timeline-utils.js"></script>
 <script>
 let mediaItems = [];
 let activeProject = null;
@@ -1235,6 +1236,7 @@ function addMediaToTimeline(media) {
         track: track,
         startUs: lastEnd,
         sourceStartUs: 0,
+        sourceDurationUs: sourceDurationMs > 0 ? Math.round(sourceDurationMs * 1000) : 0,
         durationUs: durationUs,
         projectId: activeProject.id
     };
@@ -1292,32 +1294,38 @@ function splitSelectedClip() {
         return;
     }
 
-    const duration = Number(clip.durationUs) || 0;
-    const firstHalf = Math.floor(duration / 2);
-    const secondHalf = duration - firstHalf;
+    const split = window.TopCutTimeline
+        ? window.TopCutTimeline.splitClipAtPlayhead(clip, timelinePlayheadUs)
+        : null;
 
-    if (firstHalf < 250000 || secondHalf < 250000) {
-        alert("This clip is too short to split.");
+    if (!split) {
+        alert("Split harus berjarak minimal 0,1 detik dari kedua ujung klip. Geser playhead ke posisi potong yang diinginkan.");
         return;
     }
 
-    const originalStart = Number(clip.startUs) || 0;
     const second = {
-        ...clip,
+        ...split.secondClip,
         id: "clip-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-        startUs: originalStart + firstHalf,
-        sourceStartUs: (Number(clip.sourceStartUs) || 0) + firstHalf,
-        durationUs: secondHalf,
         name: (clip.name || "Clip") + " (2)"
     };
 
-    clip.durationUs = firstHalf;
+    clip.durationUs = split.firstDurationUs;
+
     if (activeProject && window.TopCutAndroid &&
-        window.TopCutAndroid.copyClipEffect) {
-        window.TopCutAndroid.copyClipEffect(
-            activeProject.id, clip.id, second.id
+        window.TopCutAndroid.splitClipEffect) {
+        const copied = window.TopCutAndroid.splitClipEffect(
+            activeProject.id,
+            clip.id,
+            second.id,
+            Math.floor(split.splitOffsetUs / 1000)
         );
+        if (!copied) {
+            alert("Effect/keyframe tidak dapat dibagi dengan aman. Split dibatalkan.");
+            clip.durationUs += second.durationUs;
+            return;
+        }
     }
+
     timelineItems.push(second);
     timelinePreviewLoaded = false;
     selectedTimelineClipId = second.id;
@@ -1347,8 +1355,13 @@ function trimSelectedClip() {
     if (value === null) return;
 
     const seconds = Number(value);
-    if (!Number.isFinite(seconds) || seconds < 0.25 || seconds > 3600) {
-        alert("Duration must be between 0.25 and 3600 seconds.");
+    const maxDurationUs = window.TopCutTimeline
+        ? window.TopCutTimeline.maxTrimDurationUs(clip)
+        : 3600000000;
+
+    if (!Number.isFinite(seconds) || seconds < 0.1 ||
+        seconds * 1000000 > maxDurationUs) {
+        alert("Durasi harus minimal 0,1 detik dan tidak boleh melewati durasi media sumber yang tersisa.");
         return;
     }
 
@@ -1383,6 +1396,30 @@ function moveSelectedClip(direction) {
 function seekTimeline(value) {
     const duration = timelineDurationUs();
     timelinePlayheadUs = Math.round(duration * Number(value) / 1000);
+
+    if (window.TopCutAndroid) {
+        const hasVideo = timelineItems.some(item =>
+            item.track === "video" &&
+            (item.mimeType || "").startsWith("video/") &&
+            item.uri
+        );
+
+        if (hasVideo) {
+            if (!timelinePreviewLoaded) {
+                timelinePreviewLoaded = !!window.TopCutAndroid.loadTimelinePreview(
+                    JSON.stringify(timelineItems)
+                );
+            }
+            if (timelinePreviewLoaded) {
+                document.getElementById("preview-placeholder").classList.add("hidden");
+                window.TopCutAndroid.seekTimelinePreview(
+                    Math.floor(timelinePlayheadUs / 1000)
+                );
+                updatePreviewBounds();
+            }
+        }
+    }
+
     document.getElementById("timeline-playhead-time").textContent =
         timelineTime(timelinePlayheadUs, true);
 }
