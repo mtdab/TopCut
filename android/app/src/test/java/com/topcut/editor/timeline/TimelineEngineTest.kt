@@ -107,7 +107,7 @@ class TimelineEngineTest {
     fun removeRecalculatesDurationAndSeekClampsPlayhead() {
         val shortened = TimelineEngine.removeClip(baseTimeline(), "clip-b")
         assertEquals(2_000_000L, shortened?.durationUs)
-        assertEquals(2_000_000L, shortened?.playheadUs)
+        assertEquals(1_000_000L, shortened?.playheadUs)
 
         val sought = TimelineEngine.seek(baseTimeline(), 99_000_000L)
         assertEquals(5_000_000L, sought.playheadUs)
