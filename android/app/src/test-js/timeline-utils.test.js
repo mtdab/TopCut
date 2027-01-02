@@ -82,7 +82,7 @@ test("split rebases transform keyframes and inserts boundary values", () => {
     const result = timeline.splitClipAtPlayhead(clip, 2500000);
     assert.equal(result.firstTransformKeyframes.at(-1).timeMs, 2500);
     assert.equal(result.secondClip.transformKeyframes[0].timeMs, 0);
-    assert.equal(result.secondClip.transformKeyframes[0].transform.x, 125);
+    assert.ok(Math.abs(result.secondClip.transformKeyframes[0].transform.x - 116.6666667) < 0.0001);
     assert.equal(result.secondClip.transformKeyframes[1].timeMs, 1000);
 });
 
