@@ -14,6 +14,15 @@ android {
         versionCode = 1
         versionName = "0.2.0"
     }
+    // Make CI and local debug builds use the same explicitly restored debug keystore.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
