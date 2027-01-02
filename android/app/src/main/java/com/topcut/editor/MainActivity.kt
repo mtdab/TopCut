@@ -1,6 +1,16 @@
 package com.topcut.editor
 
 import android.util.LruCache
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.media.MediaCodecList
 
 import android.net.Uri
@@ -99,6 +109,7 @@ class MainActivity : ComponentActivity() {
     private var nativeDestination by mutableStateOf(NativeDestination.HOME)
     private var pendingEditorProject: Project? = null
     private var webViewReady = false
+    private var googleSignInInProgress = false
 
     @Volatile private var previewDuration = 0L
     @Volatile private var previewPosition = 0L
@@ -431,19 +442,112 @@ class MainActivity : ComponentActivity() {
                         android.widget.Toast.makeText(this, error.message ?: "Could not switch workspace", android.widget.Toast.LENGTH_LONG).show()
                     }
                 },
-                onGoogleSignInRequest = {
-                    android.widget.Toast.makeText(
-                        this,
-                        "Google Sign-In is not configured. No account was connected.",
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
-                },
+                onGoogleSignInRequest = { requestGoogleSignIn() },
                 onClearCache = { TopCutBridge().clearTemporaryCache() },
                 onCloseEditor = { closeNativeEditor() }
             )
         }
     }
 
+
+    private fun requestGoogleSignIn() {
+        if (googleSignInInProgress) return
+        googleSignInInProgress = true
+
+        lifecycleScope.launch {
+            try {
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(getString(R.string.topcut_web_client_id))
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+                val credentialResult = CredentialManager.create(this@MainActivity)
+                    .getCredential(this@MainActivity, request)
+                val credential = credentialResult.credential
+
+                if (credential !is CustomCredential ||
+                    credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    googleSignInInProgress = false
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Google tidak mengembalikan kredensial yang valid.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                val googleToken = GoogleIdTokenCredential.createFrom(credential.data)
+                val firebaseCredential = GoogleAuthProvider.getCredential(googleToken.idToken, null)
+                FirebaseAuth.getInstance()
+                    .signInWithCredential(firebaseCredential)
+                    .addOnCompleteListener(this@MainActivity) { task ->
+                        googleSignInInProgress = false
+                        if (!task.isSuccessful) {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Login Google gagal: ${task.exception?.localizedMessage ?: "coba lagi."}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            return@addOnCompleteListener
+                        }
+
+                        val user = task.result?.user
+                        if (user == null) {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Firebase tidak mengembalikan profil akun.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            return@addOnCompleteListener
+                        }
+
+                        try {
+                            val profile = accountRepository.getOrCreateGoogleWorkspace(
+                                firebaseUid = user.uid,
+                                displayName = user.displayName,
+                                email = user.email
+                            )
+                            if (activateAccount(profile.id)) {
+                                android.widget.Toast.makeText(
+                                    this@MainActivity,
+                                    "Berhasil masuk sebagai ${profile.displayName}.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                android.widget.Toast.makeText(
+                                    this@MainActivity,
+                                    "Akun terverifikasi, tetapi workspace tidak dapat dibuka.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        } catch (error: Exception) {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                error.localizedMessage ?: "Workspace Google gagal disiapkan.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+            } catch (_: GetCredentialCancellationException) {
+                googleSignInInProgress = false
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    "Login Google dibatalkan.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } catch (error: Exception) {
+                googleSignInInProgress = false
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    "Google Sign-In gagal: ${error.localizedMessage ?: "periksa konfigurasi akun."}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     private fun bindRepositoriesForAccount(account: AccountProfile) {
         projectRepository = ProjectRepository(this, account.id)
