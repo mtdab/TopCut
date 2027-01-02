@@ -298,7 +298,6 @@ private fun SettingsScreen(
     var status by remember { mutableStateOf("") }
     var showAccountPicker by remember { mutableStateOf(false) }
     var showCreateWorkspace by remember { mutableStateOf(false) }
-    var showGoogleInfo by remember { mutableStateOf(false) }
     var workspaceName by remember { mutableStateOf("Personal Workspace") }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,15 +319,9 @@ private fun SettingsScreen(
             colors = ButtonDefaults.buttonColors(containerColor = Blue)
         ) { Text("＋  Create Guest Workspace") }
         OutlinedButton(
-            onClick = { showGoogleInfo = true; onGoogleSignInRequest() },
+            onClick = onGoogleSignInRequest,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Connect Google Account") }
-        Text(
-            "Guest workspaces are separate local spaces. Google Sign-In is not configured, so TopCut will not pretend an account is connected.",
-            color = Muted,
-            fontSize = 11.sp
-        )
-
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Preferences", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -409,16 +402,6 @@ private fun SettingsScreen(
         )
     }
 
-    if (showGoogleInfo) {
-        AlertDialog(
-            onDismissRequest = { showGoogleInfo = false },
-            title = { Text("Google Sign-In unavailable") },
-            text = {
-                Text("A real OAuth Web Client ID and token verification backend are not configured. No Google profile was created and no workspace data was uploaded.")
-            },
-            confirmButton = { TextButton(onClick = { showGoogleInfo = false }) { Text("Understood") } }
-        )
-    }
 }
 
 @Composable
