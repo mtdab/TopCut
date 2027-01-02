@@ -1221,7 +1221,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun startExport(clipsJson: String, configJson: String): Boolean {
             val result = java.util.concurrent.atomic.AtomicBoolean(false)
-            val completed = java.util.concurrent.CountDownLatch(1)
+            val completed = CountDownLatch(1)
 
             runOnUiThread {
                 try {
