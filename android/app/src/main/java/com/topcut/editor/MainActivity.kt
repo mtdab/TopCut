@@ -414,6 +414,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun notifyExportSaving() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.onTopCutExportSaving && window.onTopCutExportSaving();",
+                    null
+                )
+            }
+        }
+    }
+
     private fun notifyExportFinished(success: Boolean, message: String) {
         if (!::webView.isInitialized) return
         val json = JSONObject().put("success", success).put("message", message)
@@ -755,6 +767,7 @@ class MainActivity : ComponentActivity() {
                         exportProgressHandler.removeCallbacks(exportProgressRunnable)
                         if (exportSaving) return
                         exportSaving = true
+                        notifyExportSaving()
                         Thread({
                             var saveError: Exception? = null
                             try {
@@ -835,7 +848,7 @@ class MainActivity : ComponentActivity() {
 
     private fun cancelTimelineExport() {
         if (exportSaving) {
-            notifyExportFinished(false, "The render is complete; saving the exported file is still in progress.")
+            notifyExportSaving()
             return
         }
         val transformer = activeExportTransformer ?: return
