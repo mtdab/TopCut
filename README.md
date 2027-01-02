@@ -10,8 +10,11 @@ TopCut is a free Android video editor project.
 - Android WebView hosting local HTML, CSS, and JavaScript UI.
 - AndroidX Media3 ExoPlayer for video playback.
 - AndroidX Media3 Transformer and Composition for export.
-- JSON project files stored with Android AtomicFile.
-- Device-local media and effect metadata stored in SharedPreferences.
+- JSON project files stored with Android AtomicFile in per-workspace directories.
+- Media and effect metadata stored in per-workspace SharedPreferences namespaces.
+- Device-local Guest workspace profiles with persistent workspace switching.
+- Retry-safe first-launch migration of pre-account project/media/effect data into the original Guest workspace.
+- Google Sign-In intentionally unavailable until valid OAuth credentials and token verification are configured.
 
 ## Target architecture
 
@@ -58,4 +61,4 @@ Build a debug APK:
 ./gradlew :android:app:assembleDebug
 ```
 
-See [Architecture Audit](docs/ARCHITECTURE_AUDIT.md), [Native Migration Decisions](docs/NATIVE_MIGRATION_DECISIONS.md), and [Regression Matrix](docs/REGRESSION_MATRIX.md) before changing core project, timeline, playback, or export behavior.
+See [Architecture Audit](docs/ARCHITECTURE_AUDIT.md), [Native Migration Decisions](docs/NATIVE_MIGRATION_DECISIONS.md), [Regression Matrix](docs/REGRESSION_MATRIX.md), and [M14 Account System](docs/M14_ACCOUNT_SYSTEM.md) before changing core project, timeline, playback, export, or workspace behavior.

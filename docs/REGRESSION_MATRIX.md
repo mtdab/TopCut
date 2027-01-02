@@ -78,9 +78,24 @@ If a migration changes project schema, test both an old project upgraded to the 
 | B-16 | Project duplication | New project and clip IDs are independent; parent references are remapped. |
 | B-17 | Clear temporary cache | Projects and imported source-media references remain intact. |
 
+## M14 account/workspace regression checks
+
+| ID | Scenario | Expected behavior |
+|---|---|---|
+| A-01 | First launch / legacy upgrade | Old projects, media metadata, and effect preferences are copied to the original Guest workspace without deleting source data. |
+| A-02 | Create another Guest workspace | The new workspace starts with an empty project list and media library. |
+| A-03 | Switch workspaces | Project, media, and effect repositories all point to the selected workspace. |
+| A-04 | Switch back | Previous workspace projects and metadata reappear unchanged. |
+| A-05 | Restart app | The selected workspace remains active. |
+| A-06 | Invalid workspace ID | Traversal or malformed IDs are rejected before a path or preference namespace is created. |
+| A-07 | Google Sign-In unavailable | UI must state that auth is unconfigured; it must not fabricate a linked profile or claim success. |
+| A-08 | Interrupted legacy migration | Retry copies missing data without deleting or overwriting source files. |
+
+Google Sign-In remains blocked until publisher-owned OAuth configuration and token verification are supplied. See [M14 Account System](M14_ACCOUNT_SYSTEM.md).
+
 ## Known baseline limitations (not acceptance failures for the baseline build)
 
-- Login/register and Google Sign-In are not implemented.
+- Google Sign-In is not implemented.
 - The editor does not expose the complete planned tool-category navigation.
 - Timeline clip geometry is not duration-scaled and lacks a visible vertical playhead.
 - Live preview is VIDEO 1 only; multi-track export composition exists separately.

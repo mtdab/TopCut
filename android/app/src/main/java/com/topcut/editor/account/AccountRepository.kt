@@ -157,10 +157,14 @@ class AccountRepository(context: Context) {
     private fun migratePreferences(sourceName: String, destinationName: String) {
         val source = appContext.getSharedPreferences(sourceName, Context.MODE_PRIVATE)
         val destination = appContext.getSharedPreferences(destinationName, Context.MODE_PRIVATE)
-        if (source.all.isEmpty() || destination.all.isNotEmpty()) return
+        if (source.all.isEmpty()) return
 
+        val destinationKeys = destination.all.keys
         val editor = destination.edit()
+        var changed = false
         source.all.forEach { (key, value) ->
+            if (key in destinationKeys) return@forEach
+            changed = true
             when (value) {
                 is String -> editor.putString(key, value)
                 is Boolean -> editor.putBoolean(key, value)
@@ -173,7 +177,7 @@ class AccountRepository(context: Context) {
                 }
             }
         }
-        editor.commit()
+        if (changed) editor.commit()
     }
 
     companion object {
