@@ -111,6 +111,8 @@ class MainActivity : ComponentActivity() {
     private var nativeEditorProject by mutableStateOf<Project?>(null)
     private var nativePreviewPositionMs by mutableStateOf(0L)
     private var nativePreviewDurationMs by mutableStateOf(0L)
+    private var nativeExportProgress by mutableStateOf(-1)
+    private var nativeExportStatus by mutableStateOf("")
     private var webViewReady = false
     private var googleSignInInProgress = false
 
@@ -455,6 +457,8 @@ class MainActivity : ComponentActivity() {
                 previewView = playerView,
                 previewPositionMs = nativePreviewPositionMs,
                 previewDurationMs = nativePreviewDurationMs,
+                exportProgress = nativeExportProgress,
+                exportStatus = nativeExportStatus,
                 onSaveEditorProject = { project ->
                     try {
                         projectRepository.save(project)
@@ -966,6 +970,8 @@ class MainActivity : ComponentActivity() {
 
 
     private fun notifyExportProgress(progress: Int) {
+        nativeExportProgress = progress.coerceIn(0, 100)
+        nativeExportStatus = if (progress >= 100) "Finalizing export…" else "Exporting video…"
         if (!::webView.isInitialized) return
         webView.post {
             if (!isFinishing && !isDestroyed) {
@@ -978,6 +984,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun notifyExportSaving() {
+        nativeExportStatus = "Saving video to gallery…"
         if (!::webView.isInitialized) return
         webView.post {
             if (!isFinishing && !isDestroyed) {
@@ -990,6 +997,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun notifyExportFinished(success: Boolean, message: String) {
+        nativeExportProgress = -1
+        nativeExportStatus = message
+        runOnUiThread {
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+        }
         if (!::webView.isInitialized) return
         val json = JSONObject().put("success", success).put("message", message)
         webView.post {
