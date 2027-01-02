@@ -304,6 +304,7 @@ class MainActivity : ComponentActivity() {
                     previewClipDurationsMs[previousIndex]
                 val nextStart = previewClipStartsMs[nextIndex]
                 previewCurrentClipIndex = nextIndex
+                applyTimelineClipEffect(nextIndex)
 
                 if (nextStart > previousEnd) {
                     player.pause()
@@ -457,9 +458,11 @@ class MainActivity : ComponentActivity() {
                     } catch (_: Exception) { false }
                 },
                 onPreviewTimeline = { project ->
-                    TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+                    val loaded = TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
                         project.clips.forEach { put(org.json.JSONObject(it.toString())) }
                     }.toString())
+                    if (loaded) applyTimelineClipEffect(0)
+                    loaded
                 },
                 onTogglePreview = { shouldPlay ->
                     if (shouldPlay) player.play() else player.pause()
@@ -695,9 +698,12 @@ class MainActivity : ComponentActivity() {
             (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
         }
         nativeDestination = NativeDestination.EDITOR
-        nativeEditorProject?.let { TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
-            it.clips.forEach { clip -> put(org.json.JSONObject(clip.toString())) }
-        }.toString()) }
+        nativeEditorProject?.let { project ->
+            val loaded = TopCutBridge().loadTimelinePreview(org.json.JSONArray().apply {
+                project.clips.forEach { clip -> put(org.json.JSONObject(clip.toString())) }
+            }.toString())
+            if (loaded) applyTimelineClipEffect(0)
+        }
     }
 
     private fun flushPendingEditorProject() {
@@ -762,11 +768,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updatePreviewEffects(settings: JSONObject) {
+        if (!::player.isInitialized) return
+        val wasPlaying = player.isPlaying || timelinePreviewWantsPlayback
+        val itemIndex = player.currentMediaItemIndex
+        val itemPosition = player.currentPosition.coerceAtLeast(0L)
+        val isInGap = timelinePreviewActive && previewGapEndMs != null
         try {
+            // Reconfigure the effect graph while paused, then restore the exact
+            // player item/position and playback intent. This avoids mutating the
+            // active frame-processing graph during a running playback callback.
+            player.pause()
             player.setVideoEffects(buildVideoEffects(settings))
+            if (!isInGap && itemIndex >= 0 && itemIndex < player.mediaItemCount) {
+                player.seekTo(itemIndex, itemPosition)
+            }
+            if (wasPlaying && !isInGap) player.play()
         } catch (_: Exception) {
-            // Keep playback alive if a device cannot initialize the effect pipeline.
+            // A device that cannot initialize an effect keeps the previous frame pipeline.
+            if (wasPlaying && !isInGap) {
+                try { player.play() } catch (_: Exception) {}
+            }
         }
+    }
+
+    private fun applyTimelineClipEffect(index: Int) {
+        val project = nativeEditorProject ?: return
+        val videoClips = project.clips.filter {
+            it.optString("track") == "video" &&
+                it.optString("mimeType").startsWith("video/") &&
+                it.optString("uri").isNotBlank()
+        }.sortedBy { it.optLong("startUs", 0L) }
+        val clip = videoClips.getOrNull(index) ?: return
+        val settings = effectRepository.load(project.id, clip.optString("id"))?.settings
+            ?: EffectSettings()
+        updatePreviewEffects(settings.toJson())
     }
 
     private fun updatePlayerBounds(x: Float, y: Float, width: Float, height: Float) {
