@@ -109,6 +109,8 @@ class MainActivity : ComponentActivity() {
     private var nativeDestination by mutableStateOf(NativeDestination.HOME)
     private var pendingEditorProject: Project? = null
     private var nativeEditorProject by mutableStateOf<Project?>(null)
+    private var nativePreviewPositionMs by mutableStateOf(0L)
+    private var nativePreviewDurationMs by mutableStateOf(0L)
     private var webViewReady = false
     private var googleSignInInProgress = false
 
@@ -184,6 +186,8 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (_: Exception) {}
             }
+            nativePreviewPositionMs = previewPosition
+            nativePreviewDurationMs = previewDuration
             exportProgressHandler.postDelayed(this, 100L)
         }
     }
@@ -449,6 +453,8 @@ class MainActivity : ComponentActivity() {
                 onCloseEditor = { closeNativeEditor() },
                 editorProject = nativeEditorProject,
                 previewView = playerView,
+                previewPositionMs = nativePreviewPositionMs,
+                previewDurationMs = nativePreviewDurationMs,
                 onSaveEditorProject = { project ->
                     try {
                         projectRepository.save(project)
@@ -465,7 +471,7 @@ class MainActivity : ComponentActivity() {
                     loaded
                 },
                 onTogglePreview = { shouldPlay ->
-                    if (shouldPlay) player.play() else player.pause()
+                    if (shouldPlay) TopCutBridge().playPreview() else TopCutBridge().pausePreview()
                 },
                 onSeekPreview = { positionMs -> TopCutBridge().seekTimelinePreview(positionMs) },
                 onLoadClipEffect = { clipId ->
