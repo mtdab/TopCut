@@ -48,6 +48,8 @@ fun NativeEditorScreen(
     previewView: View,
     previewPositionMs: Long,
     previewDurationMs: Long,
+    exportProgress: Int,
+    exportStatus: String,
     onBack: () -> Unit,
     onImportMedia: () -> Unit,
     onSaveProject: (Project) -> Boolean,
@@ -193,6 +195,16 @@ fun NativeEditorScreen(
             }
         }
 
+        if (exportStatus.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().background(EditorPanel2).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                Text(exportStatus, color = EditorText, fontSize = 9.sp)
+                if (exportProgress >= 0) {
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF383B48))) {
+                        Box(Modifier.fillMaxWidth((exportProgress / 100f).coerceIn(0f, 1f)).fillMaxHeight().background(EditorAccent))
+                    }
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().background(EditorPanel).padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
