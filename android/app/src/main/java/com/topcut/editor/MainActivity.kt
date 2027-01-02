@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
     private var previewClipDurationsMs: List<Long> = emptyList()
     private var previewClipStartsMs: List<Long> = emptyList()
     private var previewCurrentClipIndex = -1
+    private var activePreviewEffectsJson: String? = null
     private var previewGapEndMs: Long? = null
     private var previewGapStartPositionMs = 0L
     private var previewGapStartedElapsedMs = 0L
@@ -733,6 +734,7 @@ class MainActivity : ComponentActivity() {
             player.pause()
             player.clearMediaItems()
             player.setVideoEffects(emptyList())
+            activePreviewEffectsJson = null
         }
         if (::playerView.isInitialized && ::root.isInitialized) {
             (playerView.parent as? android.view.ViewGroup)?.removeView(playerView)
@@ -779,25 +781,16 @@ class MainActivity : ComponentActivity() {
 
     private fun updatePreviewEffects(settings: JSONObject) {
         if (!::player.isInitialized) return
-        val wasPlaying = player.isPlaying || timelinePreviewWantsPlayback
-        val itemIndex = player.currentMediaItemIndex
-        val itemPosition = player.currentPosition.coerceAtLeast(0L)
-        val isInGap = timelinePreviewActive && previewGapEndMs != null
+        val signature = settings.toString()
+        if (signature == activePreviewEffectsJson) return
         try {
-            // Reconfigure the effect graph while paused, then restore the exact
-            // player item/position and playback intent. This avoids mutating the
-            // active frame-processing graph during a running playback callback.
-            player.pause()
+            // Update the active Media3 effect chain directly. Do not pause, seek,
+            // clear, or re-prepare the media item while a user adjusts a slider:
+            // those operations caused visible buffering/loading on mobile devices.
             player.setVideoEffects(buildVideoEffects(settings))
-            if (!isInGap && itemIndex >= 0 && itemIndex < player.mediaItemCount) {
-                player.seekTo(itemIndex, itemPosition)
-            }
-            if (wasPlaying && !isInGap) player.play()
+            activePreviewEffectsJson = signature
         } catch (_: Exception) {
-            // A device that cannot initialize an effect keeps the previous frame pipeline.
-            if (wasPlaying && !isInGap) {
-                try { player.play() } catch (_: Exception) {}
-            }
+            // Keep the last valid effect chain if this device rejects a new effect.
         }
     }
 
