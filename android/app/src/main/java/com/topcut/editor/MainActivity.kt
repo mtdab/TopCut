@@ -10,6 +10,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ProgressHolder
 import android.os.Looper
 import android.os.Handler
+import java.util.concurrent.CountDownLatch
 import java.io.FileInputStream
 import java.io.File
 import androidx.media3.transformer.Transformer
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var previewClipDurationsMs: List<Long> = emptyList()
     private var activeExportTransformer: Transformer? = null
     private var activeExportOutput: File? = null
+    @Volatile private var exportSaving = false
     private val exportProgressHandler = Handler(Looper.getMainLooper())
     private val exportProgressRunnable = object : Runnable {
         override fun run() {
@@ -412,6 +414,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun notifyExportSaving() {
+        if (!::webView.isInitialized) return
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.onTopCutExportSaving && window.onTopCutExportSaving();",
+                    null
+                )
+            }
+        }
+    }
+
     private fun notifyExportFinished(success: Boolean, message: String) {
         if (!::webView.isInitialized) return
         val json = JSONObject().put("success", success).put("message", message)
@@ -534,7 +548,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportTimeline(clipsJson: String, configJson: String): Boolean {
-        if (activeExportTransformer != null) {
+        if (activeExportTransformer != null || exportSaving) {
             notifyExportFinished(false, "An export is already running.")
             return false
         }
@@ -595,62 +609,105 @@ class MainActivity : ComponentActivity() {
 
         try {
             val array = JSONArray(clipsJson)
+            val clipsByTrack = linkedMapOf(
+                "video" to mutableListOf<JSONObject>(),
+                "video2" to mutableListOf<JSONObject>(),
+                "audio" to mutableListOf<JSONObject>()
+            )
+
             for (i in 0 until array.length()) {
                 val clip = array.optJSONObject(i) ?: continue
                 val track = clip.optString("track", "")
                 val mime = clip.optString("mimeType", "")
                 val isVideoSource = mime.startsWith("video/")
                 val isAudioSource = mime.startsWith("audio/")
-                val onMediaTrack = track == "video" || track == "video2" || track == "audio"
-                if (!onMediaTrack || (!isVideoSource && !isAudioSource)) continue
+                if (track !in clipsByTrack || (!isVideoSource && !isAudioSource)) continue
                 if ((track == "video" || track == "video2") && !isVideoSource) continue
 
                 val uriString = clip.optString("uri", "")
                 if (uriString.isBlank()) continue
-                val startUs = clip.optLong("startUs", 0L).coerceAtLeast(0L)
-                val sourceStartUs = clip.optLong("sourceStartUs", 0L).coerceAtLeast(0L)
-                val durationUs = clip.optLong("durationUs", 0L).coerceAtLeast(0L)
+                val durationUs = clip.optLong("durationUs", 0L)
                 if (durationUs <= 0L) continue
-                estimatedTimelineDurationUs = maxOf(
-                    estimatedTimelineDurationUs,
-                    startUs + durationUs
-                )
+                clipsByTrack.getValue(track).add(clip)
+            }
+
+            // A sequence represents one timeline track. Items inside it are sequential;
+            // separate sequences are composed in parallel (VIDEO 2 overlays VIDEO 1).
+            for (track in listOf("video", "video2", "audio")) {
+                val trackClips = clipsByTrack.getValue(track)
+                    .sortedBy { it.optLong("startUs", 0L).coerceAtLeast(0L) }
+                if (trackClips.isEmpty()) continue
 
                 val sequenceBuilder = EditedMediaItemSequence.Builder()
-                if (startUs > 0L) sequenceBuilder.addGap(startUs)
-                val clipId = clip.optString("id", "")
-                val savedEffect = if (!audioOnly && isVideoSource) effectRepository.load(projectId, clipId) else null
-                val durationMs = durationUs / 1000L
-                val boundaries = mutableListOf(0L, durationMs)
-                if (savedEffect != null) {
-                    savedEffect.keyframes.all().forEach { frame ->
-                        if (frame.timeMs > 0L && frame.timeMs < durationMs) boundaries.add(frame.timeMs)
-                    }
-                }
-                val sortedBoundaries = boundaries.distinct().sorted()
-                for (segmentIndex in 0 until sortedBoundaries.size - 1) {
-                    val segmentStartMs = sortedBoundaries[segmentIndex]
-                    val segmentEndMs = sortedBoundaries[segmentIndex + 1]
-                    if (segmentEndMs <= segmentStartMs) continue
-                    val media = MediaItem.Builder()
-                        .setUri(Uri.parse(uriString))
-                        .setClippingConfiguration(
-                            MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(sourceStartUs / 1000L + segmentStartMs)
-                                .setEndPositionMs(sourceStartUs / 1000L + segmentEndMs)
-                                .build()
+                var trackCursorUs = 0L
+
+                for (clip in trackClips) {
+                    val uriString = clip.optString("uri", "")
+                    val startUs = clip.optLong("startUs", 0L).coerceAtLeast(0L)
+                    val sourceStartUs = clip.optLong("sourceStartUs", 0L).coerceAtLeast(0L)
+                    val durationUs = clip.optLong("durationUs", 0L).coerceAtLeast(0L)
+                    if (durationUs <= 0L) continue
+
+                    if (startUs < trackCursorUs) {
+                        throw IllegalArgumentException(
+                            "Clips overlap on ${track.uppercase()} . Move one clip so clips on the same track do not overlap."
                         )
-                        .build()
-                    val sampleTimeMs = (segmentStartMs + segmentEndMs) / 2L
-                    val videoEffects = if (!audioOnly && isVideoSource) {
-                        buildExportVideoEffects(projectId, clipId, sampleTimeMs, width, height)
-                    } else emptyList()
-                    val editedBuilder = EditedMediaItem.Builder(media)
-                        .setRemoveVideo(audioOnly || track == "audio")
-                        .setEffects(Effects(emptyList(), videoEffects))
-                    if (!audioOnly && isVideoSource) editedBuilder.setFrameRate(fps)
-                    sequenceBuilder.addItem(editedBuilder.build())
+                    }
+                    if (startUs > trackCursorUs) {
+                        sequenceBuilder.addGap(startUs - trackCursorUs)
+                    }
+
+                    estimatedTimelineDurationUs = maxOf(
+                        estimatedTimelineDurationUs,
+                        startUs + durationUs
+                    )
+
+                    val clipId = clip.optString("id", "")
+                    val isVideoSource = clip.optString("mimeType", "").startsWith("video/")
+                    val savedEffect = if (!audioOnly && isVideoSource) {
+                        effectRepository.load(projectId, clipId)
+                    } else null
+                    val durationMs = durationUs / 1000L
+                    val boundaries = mutableListOf(0L, durationMs)
+                    if (savedEffect != null) {
+                        savedEffect.keyframes.all().forEach { frame ->
+                            if (frame.timeMs > 0L && frame.timeMs < durationMs) {
+                                boundaries.add(frame.timeMs)
+                            }
+                        }
+                    }
+
+                    val sortedBoundaries = boundaries.distinct().sorted()
+                    for (segmentIndex in 0 until sortedBoundaries.size - 1) {
+                        val segmentStartMs = sortedBoundaries[segmentIndex]
+                        val segmentEndMs = sortedBoundaries[segmentIndex + 1]
+                        if (segmentEndMs <= segmentStartMs) continue
+
+                        val media = MediaItem.Builder()
+                            .setUri(Uri.parse(uriString))
+                            .setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(sourceStartUs / 1000L + segmentStartMs)
+                                    .setEndPositionMs(sourceStartUs / 1000L + segmentEndMs)
+                                    .build()
+                            )
+                            .build()
+                        val sampleTimeMs = (segmentStartMs + segmentEndMs) / 2L
+                        val videoEffects = if (!audioOnly && isVideoSource) {
+                            buildExportVideoEffects(
+                                projectId, clipId, sampleTimeMs, width, height
+                            )
+                        } else emptyList()
+                        val editedBuilder = EditedMediaItem.Builder(media)
+                            .setRemoveVideo(audioOnly || track == "audio")
+                            .setEffects(Effects(emptyList(), videoEffects))
+                        if (!audioOnly && isVideoSource) editedBuilder.setFrameRate(fps)
+                        sequenceBuilder.addItem(editedBuilder.build())
+                    }
+
+                    trackCursorUs = startUs + durationUs
                 }
+
                 val sequence = sequenceBuilder.build()
                 if (sequence.editedMediaItems.isNotEmpty()) sequences.add(sequence)
             }
@@ -708,26 +765,39 @@ class MainActivity : ComponentActivity() {
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         exportProgressHandler.removeCallbacks(exportProgressRunnable)
-                        try {
-                            saveExportToMediaStore(output, safeName, format)
-                            output.delete()
-                            activeExportTransformer = null
-                            activeExportOutput = null
-                            notifyExportProgress(100)
-                            notifyExportFinished(
-                                true,
-                                if (audioOnly) {
-                                    "M4A export complete. Saved to Music/TopCut."
+                        if (exportSaving) return
+                        exportSaving = true
+                        notifyExportSaving()
+                        Thread({
+                            var saveError: Exception? = null
+                            try {
+                                saveExportToMediaStore(output, safeName, format)
+                            } catch (error: Exception) {
+                                saveError = error
+                            }
+                            runOnUiThread {
+                                output.delete()
+                                activeExportTransformer = null
+                                activeExportOutput = null
+                                exportSaving = false
+                                if (saveError == null) {
+                                    notifyExportProgress(100)
+                                    notifyExportFinished(
+                                        true,
+                                        if (audioOnly) {
+                                            "M4A export complete. Saved to Music/TopCut."
+                                        } else {
+                                            "MP4 export complete. Saved to Movies/TopCut. Encoder bitrate: ${effectiveVideoBitrate / 1_000_000} Mbps."
+                                        }
+                                    )
                                 } else {
-                                    "MP4 export complete. Saved to Movies/TopCut. Encoder bitrate: ${effectiveVideoBitrate / 1_000_000} Mbps."
+                                    notifyExportFinished(
+                                        false,
+                                        "Render finished, but saving failed: " + saveError?.message
+                                    )
                                 }
-                            )
-                        } catch (error: Exception) {
-                            activeExportTransformer = null
-                            activeExportOutput = null
-                            output.delete()
-                            notifyExportFinished(false, "Render finished, but saving failed: " + error.message)
-                        }
+                            }
+                        }, "TopCut-MediaStore-Save").start()
                     }
 
                     override fun onError(
@@ -736,6 +806,7 @@ class MainActivity : ComponentActivity() {
                         exportException: ExportException
                     ) {
                         exportProgressHandler.removeCallbacks(exportProgressRunnable)
+                        if (exportSaving) return
                         activeExportTransformer = null
                         activeExportOutput = null
                         output.delete()
@@ -776,6 +847,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelTimelineExport() {
+        if (exportSaving) {
+            notifyExportSaving()
+            return
+        }
         val transformer = activeExportTransformer ?: return
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         activeExportTransformer = null
@@ -1201,10 +1276,24 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun startExport(clipsJson: String, configJson: String): Boolean {
+            val result = java.util.concurrent.atomic.AtomicBoolean(false)
+            val completed = CountDownLatch(1)
+
+            runOnUiThread {
+                try {
+                    result.set(exportTimeline(clipsJson, configJson))
+                } catch (_: Exception) {
+                    result.set(false)
+                } finally {
+                    completed.countDown()
+                }
+            }
+
             return try {
-                runOnUiThread { exportTimeline(clipsJson, configJson) }
-                true
-            } catch (_: Exception) {
+                completed.await()
+                result.get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
                 false
             }
         }
@@ -1251,16 +1340,20 @@ class MainActivity : ComponentActivity() {
         exportProgressHandler.removeCallbacks(exportProgressRunnable)
         exportProgressHandler.removeCallbacks(previewCacheRunnable)
 
-        try {
-            activeExportTransformer?.cancel()
-        } catch (_: Exception) {}
-
-        activeExportTransformer = null
-        activeExportOutput?.let {
+        // Once rendering has completed, the background MediaStore copy owns
+        // the temporary output. Do not cancel or delete it during Activity teardown.
+        if (!exportSaving) {
             try {
-                if (it.exists()) it.delete()
+                activeExportTransformer?.cancel()
             } catch (_: Exception) {}
+
+            activeExportOutput?.let {
+                try {
+                    if (it.exists()) it.delete()
+                } catch (_: Exception) {}
+            }
         }
+        activeExportTransformer = null
         activeExportOutput = null
 
         synchronized(thumbnailCache) {

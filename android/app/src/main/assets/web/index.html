@@ -1494,6 +1494,7 @@ function showToolNotice(tool) {
 
 
 let topCutExportRunning = false;
+let topCutExportSaving = false;
 
 function openExportDialog() {
     if (!activeProject) {
@@ -1502,9 +1503,11 @@ function openExportDialog() {
     }
     document.getElementById("export-dialog").classList.remove("hidden");
     document.getElementById("cancel-export-button").textContent =
-        topCutExportRunning ? "CANCEL EXPORT" : "CANCEL";
+        topCutExportSaving ? "SAVING..." : (topCutExportRunning ? "CANCEL EXPORT" : "CANCEL");
+    document.getElementById("cancel-export-button").disabled = topCutExportSaving;
     document.getElementById("export-status").textContent =
-        topCutExportRunning ? "Export is running." : "Ready to export.";
+        topCutExportSaving ? "Render complete. Saving to your media library..." :
+        (topCutExportRunning ? "Export is running." : "Ready to export.");
     if (!topCutExportRunning) {
         document.getElementById("export-progress-fill").style.width = "0%";
         document.getElementById("export-progress-label").textContent = "0%";
@@ -1605,8 +1608,18 @@ window.onTopCutExportProgress = function(progress) {
     document.getElementById("export-progress-label").textContent = value + "%";
 };
 
+window.onTopCutExportSaving = function() {
+    topCutExportSaving = true;
+    document.getElementById("export-status").textContent =
+        "Render complete. Saving to your media library...";
+    document.getElementById("cancel-export-button").textContent = "SAVING...";
+    document.getElementById("cancel-export-button").disabled = true;
+};
+
 window.onTopCutExportFinished = function(result) {
     topCutExportRunning = false;
+    topCutExportSaving = false;
+    document.getElementById("cancel-export-button").disabled = false;
     const button = document.getElementById("start-export-button");
     button.disabled = false;
     button.textContent = "START EXPORT";
